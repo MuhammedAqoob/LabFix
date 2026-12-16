@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Activity, ArrowUpRight, FlaskConical, RefreshCw } from 'lucide-react'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { ProtectedRoute } from './auth/ProtectedRoute.jsx'
+import { useAuth } from './auth/AuthProvider.jsx'
+import { AccountPage, LoginPage, RegisterPage } from './pages/AuthPages.jsx'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
 
-export default function App() {
+function LandingPage() {
   const [health, setHealth] = useState({ api: 'checking', database: 'unknown' })
+  const { user, status } = useAuth()
 
   async function checkHealth() {
     setHealth({ api: 'checking', database: 'unknown' })
@@ -28,7 +33,12 @@ export default function App() {
             <span className="brand-mark"><FlaskConical size={21} /></span>
             <span>Lab<span className="brand-accent">Fix</span></span>
           </a>
-          <span className="stage-label">FOUNDATION</span>
+          <div className="flex items-center gap-4">
+            {status === 'authenticated'
+              ? <Link to="/account">My account</Link>
+              : <><Link to="/login">Sign in</Link><Link to="/register">Create student account</Link></>}
+            <span className="stage-label">FOUNDATION</span>
+          </div>
         </header>
 
         <section className="hero-card mt-12 rounded-3xl p-8 sm:p-12">
@@ -72,5 +82,17 @@ export default function App() {
         </footer>
       </div>
     </main>
+  )
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }

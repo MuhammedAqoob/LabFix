@@ -1,21 +1,28 @@
-import 'dotenv/config'
+import dotenv from 'dotenv'
 import mongoose from 'mongoose'
-import { app } from './app.js'
+import { connectDatabase } from './database.js'
+import { validateRequiredSecrets } from './security/config.js'
 
+dotenv.config()
+validateRequiredSecrets()
+
+const { app } = await import('./app.js')
 const port = Number(process.env.PORT) || 3000
 const mongoUri = process.env.MONGODB_URI
-
-if (mongoUri) {
-  mongoose.connect(mongoUri).catch((error) => {
-    console.error('MongoDB connection failed:', error.message)
-  })
-} else {
-  console.warn('MONGODB_URI is not set; database health will report disconnected.')
-}
 
 const server = app.listen(port, () => {
   console.log(`LabFix API listening on port ${port}`)
 })
+
+if (!mongoUri) {
+  console.warn('MONGODB_URI is not set; LabFix API is running in degraded mode.')
+} else {
+  void connectDatabase(mongoUri).then((result) => {
+    if (!result.connected) {
+      console.error(`MongoDB unavailable after ${result.attempts} initial attempts; API remains available in degraded mode (${result.error?.name || 'connection error'}).`)
+    }
+  })
+}
 
 let isShuttingDown = false
 
