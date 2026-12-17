@@ -1,6 +1,6 @@
 import {
   AdminServiceError, assignAdminComplaint, changeAdminComplaintPriority, createTechnicianAccount,
-  decideAdminComplaint, getAdminComplaint, listActiveTechnicians, listAdminComplaints,
+  decideAdminComplaint, getAdminComplaint, listActiveTechnicians, listAdminComplaints, listAdminUsers,
 } from '../services/admin-service.js'
 
 function handle(error, response, next) {
@@ -34,6 +34,9 @@ export async function changePriority(request, response, next) {
 }
 export async function listTechnicians(_request, response, next) {
   try { return response.json({ technicians: await listActiveTechnicians() }) } catch (error) { return next(error) }
+}
+export async function listUsers(request, response, next) {
+  try { return response.json(await listAdminUsers(request.adminUserQuery)) } catch (error) { return next(error) }
 }
 export async function createTechnician(request, response, next) {
   try { return response.status(201).json({ technician: await createTechnicianAccount(request.validatedTechnician) }) } catch (error) { return handle(error, response, next) }

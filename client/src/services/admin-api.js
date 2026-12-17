@@ -1,5 +1,12 @@
 export function createAdminApi(request) {
   return {
+    listUsers({ page = 1, pageSize = 20, role, status, search } = {}) {
+      const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+      if (role) query.set('role', role)
+      if (status) query.set('status', status)
+      if (search) query.set('search', search)
+      return request(`/admin/users?${query}`)
+    },
     listComplaints({ page = 1, pageSize = 20, status, category, priority } = {}) {
       const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
       if (status) query.set('status', status)

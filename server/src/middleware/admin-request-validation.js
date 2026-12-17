@@ -31,6 +31,21 @@ export function validateAdminListQuery(request, response, next) {
   return next()
 }
 
+export function validateAdminUserListQuery(request, response, next) {
+  const query = request.query
+  const allowed = new Set(['page', 'pageSize', 'role', 'status', 'search'])
+  const unknown = Object.keys(query).find((key) => !allowed.has(key))
+  if (unknown) return fail(response, `${unknown} is not an accepted query parameter`, unknown)
+  const page = query.page === undefined ? 1 : Number(query.page)
+  const pageSize = query.pageSize === undefined ? 20 : Number(query.pageSize)
+  if (!Number.isInteger(page) || page < 1 || page > 100_000 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50) return fail(response, 'Pagination parameters are invalid')
+  if (query.role !== undefined && !['student', 'technician', 'admin'].includes(query.role)) return fail(response, 'role filter is invalid', 'role')
+  if (query.status !== undefined && !['active', 'inactive'].includes(query.status)) return fail(response, 'status filter is invalid', 'status')
+  if (query.search !== undefined && (typeof query.search !== 'string' || [...query.search.trim()].length > 254)) return fail(response, 'search must contain at most 254 characters', 'search')
+  request.adminUserQuery = { page, pageSize, ...(query.role ? { role: query.role } : {}), ...(query.status ? { status: query.status } : {}), ...(query.search?.trim() ? { search: query.search.trim() } : {}) }
+  return next()
+}
+
 export function validateDecision(request, response, next) {
   const body = request.body
   if (!bodyObject(body)) return fail(response, 'Decision request must be an object')

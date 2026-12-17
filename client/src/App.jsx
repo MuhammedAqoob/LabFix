@@ -5,7 +5,7 @@ import { ProtectedRoute } from './auth/ProtectedRoute.jsx'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { AccountPage, LoginPage, RegisterPage } from './pages/AuthPages.jsx'
 import { NewStudentComplaintPage, StudentComplaintDetailPage, StudentDashboardPage } from './pages/StudentComplaintPages.jsx'
-import { AdminComplaintDetailPage, AdminComplaintQueuePage, AdminDashboardPage, AdminTechniciansPage } from './pages/AdminPages.jsx'
+import { AdminComplaintDetailPage, AdminComplaintQueuePage, AdminDashboardPage, AdminTechniciansPage, AdminUsersPage } from './pages/AdminPages.jsx'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
 
@@ -100,6 +100,7 @@ export default function App() {
       <Route path="/admin" element={<ProtectedRoute roles={['admin']}><AdminDashboardPage /></ProtectedRoute>} />
       <Route path="/admin/complaints" element={<ProtectedRoute roles={['admin']}><AdminComplaintQueuePage /></ProtectedRoute>} />
       <Route path="/admin/complaints/:id" element={<ProtectedRoute roles={['admin']}><AdminComplaintDetailPage /></ProtectedRoute>} />
+      <Route path="/admin/users" element={<ProtectedRoute roles={['admin']}><AdminUsersPage /></ProtectedRoute>} />
       <Route path="/admin/technicians" element={<ProtectedRoute roles={['admin']}><AdminTechniciansPage /></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

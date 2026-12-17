@@ -4,12 +4,12 @@ import { Complaint } from '../models/complaint.js'
 import { requireDatabase } from '../middleware/database-availability.js'
 import { authenticate, requireRole } from '../middleware/authentication.js'
 import {
-  loadAssignmentTarget, validateAdminComplaintId, validateAdminListQuery, validateAssignment, validateDecision,
+  loadAssignmentTarget, validateAdminComplaintId, validateAdminListQuery, validateAdminUserListQuery, validateAssignment, validateDecision,
   validatePriority, validateTechnicianInput,
 } from '../middleware/admin-request-validation.js'
 import {
   assignComplaint, changePriority, createTechnician, decideComplaint, getComplaint,
-  listComplaints, listTechnicians,
+  listComplaints, listTechnicians, listUsers,
 } from '../controllers/admin-controller.js'
 
 export const adminRouter = Router()
@@ -28,6 +28,7 @@ async function loadComplaint(request, response, next) {
 
 const admin = [requireDatabase, authenticate, requireRole('admin')]
 adminRouter.get('/complaints', adminReadLimiter, ...admin, validateAdminListQuery, listComplaints)
+adminRouter.get('/users', adminReadLimiter, ...admin, validateAdminUserListQuery, listUsers)
 adminRouter.get('/complaints/:id', adminReadLimiter, ...admin, validateAdminComplaintId, loadComplaint, getComplaint)
 adminRouter.post('/complaints/:id/decision', adminWriteLimiter, ...admin, validateAdminComplaintId, loadComplaint, validateDecision, decideComplaint)
 adminRouter.put('/complaints/:id/assignment', adminWriteLimiter, ...admin, validateAdminComplaintId, loadComplaint, loadAssignmentTarget, validateAssignment, assignComplaint)

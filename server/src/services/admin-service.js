@@ -138,6 +138,28 @@ export async function listActiveTechnicians() {
   return users.map(accountView)
 }
 
+export async function listAdminUsers(filters) {
+  const conditions = []
+  if (filters.role) conditions.push({ role: filters.role })
+  if (filters.status === 'active') conditions.push({ isActive: { $ne: false }, active: { $ne: false } })
+  if (filters.status === 'inactive') conditions.push({ $or: [{ isActive: false }, { active: false }] })
+  if (filters.search) {
+    const search = filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    conditions.push({ $or: [{ name: { $regex: search, $options: 'i' } }, { email: { $regex: search, $options: 'i' } }] })
+  }
+  const query = conditions.length > 1 ? { $and: conditions } : conditions[0] || {}
+  const skip = (filters.page - 1) * filters.pageSize
+  const [rows, total] = await Promise.all([
+    User.find(query).select('_id name email role isActive createdAt +active')
+      .sort({ createdAt: -1, _id: -1 }).skip(skip).limit(filters.pageSize).lean(),
+    User.countDocuments(query),
+  ])
+  return {
+    users: rows.map((user) => ({ id: idOf(user), name: user.name, email: user.email, role: user.role, isActive: user.isActive !== false && user.active !== false, createdAt: user.createdAt ?? null })),
+    pagination: { page: filters.page, pageSize: filters.pageSize, total, pages: Math.ceil(total / filters.pageSize) },
+  }
+}
+
 export async function createTechnicianAccount({ name, email, password }) {
   const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const existing = await User.findOne({ email: { $regex: `^${escapedEmail}$`, $options: 'i' } }).select('_id')
