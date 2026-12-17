@@ -17,7 +17,7 @@ export async function connectDatabase(uri, {
     } catch (error) {
       lastError = error
       onAttemptFailure(attempt, error)
-      if (attempt < 3) await delay(2000)
+      if (attempt < 3) await delay(2000 * attempt)
     }
   }
   return { connected: false, skipped: false, attempts: 3, error: lastError }

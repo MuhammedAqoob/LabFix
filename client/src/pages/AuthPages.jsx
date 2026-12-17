@@ -15,22 +15,22 @@ function AuthLayout({ title, children }) {
 }
 
 export function LoginPage() {
-  const { login, status, error: restoreError } = useAuth()
+  const { login, status, user, error: restoreError } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'authenticated') return <Navigate to="/account" replace />
+  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : '/account'} replace />
 
   async function submit(event) {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await login({ email, password })
-      navigate(location.state?.from?.pathname || '/account', { replace: true })
+      const signedInUser = await login({ email, password })
+      navigate(location.state?.from?.pathname || (signedInUser.role === 'student' ? '/student' : '/account'), { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -56,14 +56,14 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { register, status, error: restoreError } = useAuth()
+  const { register, status, user, error: restoreError } = useAuth()
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'authenticated') return <Navigate to="/account" replace />
+  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : '/account'} replace />
 
   async function submit(event) {
     event.preventDefault()
@@ -71,7 +71,7 @@ export function RegisterPage() {
     setError('')
     try {
       await register({ name, email, password })
-      navigate('/account', { replace: true })
+      navigate('/student', { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -117,6 +117,7 @@ export function AccountPage() {
         <div><dt className="font-medium">Email</dt><dd>{user.email}</dd></div>
         <div><dt className="font-medium">Role</dt><dd>{user.role}</dd></div>
       </dl>
+      {user.role === 'student' && <Link className="primary-link mt-6 justify-center" to="/student">View my complaints</Link>}
       <button className="primary-link mt-6 justify-center" type="button" onClick={signOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
       {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
     </AuthLayout>

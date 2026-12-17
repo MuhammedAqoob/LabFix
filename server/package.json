@@ -7,7 +7,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed:admin": "node src/scripts/seed-admin.js",
-    "test": "node --import ./test/bootstrap.js --test ./test/*.test.js"
+    "test": "node --import ./test/bootstrap.js --test --test-concurrency=1 ./test/*.test.js"
   },
   "dependencies": {
     "cors": "latest",

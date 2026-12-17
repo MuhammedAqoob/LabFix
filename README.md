@@ -34,7 +34,7 @@ npm --prefix server run dev
 npm --prefix client run dev
 ```
 
-Open <http://localhost:5173>. The Stage 1 landing page checks the API at <http://localhost:3000/api/v1/health> and shows API and database connectivity separately. Students can register; students, technicians, and admins can sign in. Authentication uses a 60-minute HS256 JWT in an HttpOnly cookie. State-changing requests require the exact configured Origin and a 15-minute signed CSRF token; the token is returned in JSON and held in frontend memory. The API's login and registration rate limits use an in-memory store, so limits apply per backend process and are not shared across multiple Render instances.
+Open <http://localhost:5173>. The landing page checks the API at <http://localhost:3000/api/v1/health> and shows API and database connectivity separately. Students can register, submit and track their own complaints, edit or cancel complaints while pending review, and review complaint activity. Authentication uses a 60-minute HS256 JWT in an HttpOnly cookie. State-changing requests require the exact configured Origin and a 15-minute signed CSRF token; the token is returned in JSON and held in frontend memory. Login and registration are limited to five attempts per 15 minutes; complaint creation is limited to twenty attempts per 15 minutes per client IP. These rate limits use an in-memory store, so they apply per backend process and are not shared across multiple Render instances.
 
 ## Scripts
 

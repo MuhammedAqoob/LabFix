@@ -79,7 +79,7 @@ test('database lifecycle skips a missing URI and bounds initial retries', async 
   assert.equal(result.attempts, 3)
   assert.equal(attempts, 3)
   assert.deepEqual(optionsSeen, Array.from({ length: 3 }, () => ({ serverSelectionTimeoutMS: 5000 })))
-  assert.deepEqual(delays, [2000, 2000])
+  assert.deepEqual(delays, [2000, 4000])
 })
 
 test('health reports connected and degraded states with HTTP 200', async () => {

@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './auth/ProtectedRoute.jsx'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { AccountPage, LoginPage, RegisterPage } from './pages/AuthPages.jsx'
+import { NewStudentComplaintPage, StudentComplaintDetailPage, StudentDashboardPage } from './pages/StudentComplaintPages.jsx'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
 
@@ -35,7 +36,7 @@ function LandingPage() {
           </a>
           <div className="flex items-center gap-4">
             {status === 'authenticated'
-              ? <Link to="/account">My account</Link>
+              ? <><Link to={user.role === 'student' ? '/student' : '/account'}>{user.role === 'student' ? 'My complaints' : 'My account'}</Link><Link to="/account">My account</Link></>
               : <><Link to="/login">Sign in</Link><Link to="/register">Create student account</Link></>}
             <span className="stage-label">FOUNDATION</span>
           </div>
@@ -92,6 +93,9 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
+      <Route path="/student" element={<ProtectedRoute roles={['student']}><StudentDashboardPage /></ProtectedRoute>} />
+      <Route path="/student/complaints/new" element={<ProtectedRoute roles={['student']}><NewStudentComplaintPage /></ProtectedRoute>} />
+      <Route path="/student/complaints/:id" element={<ProtectedRoute roles={['student']}><StudentComplaintDetailPage /></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

@@ -8,6 +8,11 @@ node_modules/
 client/dist/
 server/dist/
 
+# MongoDB memory-server binaries
+mongodb-binaries/
+.mongodb-binaries/
+mongod*.exe
+
 # Local environment settings
 .env
 .env.*

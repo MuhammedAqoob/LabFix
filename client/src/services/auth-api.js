@@ -1,11 +1,11 @@
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
+export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
 
-export async function authRequest(path, { method = 'GET', body, csrfToken } = {}) {
+export async function apiRequest(path, { method = 'GET', body, csrfToken } = {}) {
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (csrfToken) headers['X-CSRF-Token'] = csrfToken
 
-  const response = await fetch(`${apiBaseUrl}/auth${path}`, {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
     method,
     credentials: 'include',
     headers,
@@ -19,4 +19,8 @@ export async function authRequest(path, { method = 'GET', body, csrfToken } = {}
     throw error
   }
   return result
+}
+
+export function authRequest(path, options) {
+  return apiRequest(`/auth${path}`, options)
 }

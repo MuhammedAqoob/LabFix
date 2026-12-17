@@ -22,6 +22,7 @@ function testApp(path) {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
+          <Route path="/student" element={<ProtectedRoute roles={['student']}><AccountPage /></ProtectedRoute>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>
