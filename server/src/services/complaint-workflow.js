@@ -1,4 +1,5 @@
 const roles = new Set(['student', 'technician', 'admin'])
+const priorityChangeStatuses = new Set(['pending_review', 'approved', 'assigned', 'in_progress'])
 
 export class ComplaintWorkflowError extends Error {
   constructor(code, message) {
@@ -58,4 +59,8 @@ export function decideComplaintTransition({ currentStatus, action, actorRole, co
 
 export function getComplaintActions() {
   return Object.keys(actions)
+}
+
+export function canChangeComplaintPriority({ currentStatus, actorRole }) {
+  return actorRole === 'admin' && priorityChangeStatuses.has(currentStatus)
 }

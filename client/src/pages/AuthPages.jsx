@@ -22,7 +22,8 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : '/account'} replace />
+  const homeFor = (role) => role === 'student' ? '/student' : role === 'admin' ? '/admin' : '/account'
+  if (status === 'authenticated') return <Navigate to={homeFor(user.role)} replace />
 
   async function submit(event) {
     event.preventDefault()
@@ -30,7 +31,7 @@ export function LoginPage() {
     setError('')
     try {
       const signedInUser = await login({ email, password })
-      navigate(location.state?.from?.pathname || (signedInUser.role === 'student' ? '/student' : '/account'), { replace: true })
+      navigate(location.state?.from?.pathname || homeFor(signedInUser.role), { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -63,7 +64,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : '/account'} replace />
+  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : user.role === 'admin' ? '/admin' : '/account'} replace />
 
   async function submit(event) {
     event.preventDefault()

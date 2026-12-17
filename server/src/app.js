@@ -3,6 +3,7 @@ import express from 'express'
 import { healthRouter } from './routes/health.js'
 import { authRouter } from './routes/auth.js'
 import { complaintsRouter } from './routes/complaints.js'
+import { adminRouter } from './routes/admin.js'
 import { isDatabaseError, databaseUnavailable } from './database.js'
 import { protectStateChangingRequests } from './middleware/request-security.js'
 import { getConfiguredClientOrigin, validateRequiredSecrets } from './security/config.js'
@@ -24,6 +25,7 @@ app.use(protectStateChangingRequests)
 app.use('/api/v1/health', healthRouter)
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/complaints', complaintsRouter)
+app.use('/api/v1/admin', adminRouter)
 
 app.use((_request, response) => {
   response.status(404).json({ status: 'error', message: 'Route not found' })

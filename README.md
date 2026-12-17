@@ -36,6 +36,8 @@ npm --prefix client run dev
 
 Open <http://localhost:5173>. The landing page checks the API at <http://localhost:3000/api/v1/health> and shows API and database connectivity separately. Students can register, submit and track their own complaints, edit or cancel complaints while pending review, and review complaint activity. Authentication uses a 60-minute HS256 JWT in an HttpOnly cookie. State-changing requests require the exact configured Origin and a 15-minute signed CSRF token; the token is returned in JSON and held in frontend memory. Login and registration are limited to five attempts per 15 minutes; complaint creation is limited to twenty attempts per 15 minutes per client IP. These rate limits use an in-memory store, so they apply per backend process and are not shared across multiple Render instances.
 
+Administrators can sign in through the shared login page and use `/admin` to review complaints, decide, assign/reassign technicians, change priority, and create technician accounts. Technician account creation is restricted to administrators; public registration continues to create students only. Share initial technician credentials through a secure channel. This assessment-scale setup uses an initial password; production provisioning should use an invitation and password-setup flow.
+
 ## Scripts
 
 | Command | Purpose |

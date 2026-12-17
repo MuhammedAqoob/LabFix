@@ -122,6 +122,18 @@ export function StudentDashboardPage() {
     return () => { active = false }
   }, [api, reload])
 
+  useEffect(() => {
+    const refreshWhenFocused = () => setReload((value) => value + 1)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshWhenFocused()
+    }, 10_000)
+    window.addEventListener('focus', refreshWhenFocused)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenFocused)
+    }
+  }, [])
+
   return (
     <PageShell title="My complaints">
       <div className="mb-6 flex flex-wrap items-center gap-3">
