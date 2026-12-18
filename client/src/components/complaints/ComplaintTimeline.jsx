@@ -13,8 +13,8 @@ const eventPresentation = {
   repair_note_added: { title: 'Repair update', Icon: MessageSquareText, tone: 'text-cyan-800 bg-cyan-50' },
   resolution: { title: 'Complaint marked resolved', Icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
   reopen_requested: { title: 'Reopening requested', Icon: RotateCcw, tone: 'text-orange-700 bg-orange-50' },
-  reopen_approved: { title: 'Complaint approved for review', Icon: CheckCircle2, tone: 'text-sky-700 bg-sky-50' },
-  reopen_rejected: { title: 'Reopening request declined', Icon: XCircle, tone: 'text-rose-700 bg-rose-50' },
+  reopen_approved: { title: 'Reopening request approved', Icon: CheckCircle2, tone: 'text-sky-700 bg-sky-50' },
+  reopen_rejected: { title: 'Reopening request rejected', Icon: XCircle, tone: 'text-rose-700 bg-rose-50' },
 }
 
 const roleLabel = (role) => ({ student: 'Student', technician: 'Technician', admin: 'LabFix administrator' }[role] || 'LabFix team member')

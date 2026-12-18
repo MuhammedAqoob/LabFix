@@ -50,10 +50,12 @@ export function validateDecision(request, response, next) {
   const body = request.body
   if (!bodyObject(body)) return fail(response, 'Decision request must be an object')
   if (!rejectUnknownFields(body, ['decision', 'reason'])) return fail(response, 'Only decision and reason are accepted')
-  if (!['approve', 'reject'].includes(body.decision)) return fail(response, 'decision must be approve or reject', 'decision')
+  const decisions = ['approve', 'reject', 'approve_reopen', 'reject_reopen']
+  if (!decisions.includes(body.decision)) return fail(response, 'decision is invalid', 'decision')
+  const requiresReason = ['reject', 'reject_reopen'].includes(body.decision)
   try {
-    request.adminDecision = { decision: body.decision, ...(body.decision === 'reject' ? { reason: validateBoundedText(body.reason, 'reason', { min: 5, max: 1000 }) } : {}) }
-    if (body.decision === 'approve' && Object.hasOwn(body, 'reason')) return fail(response, 'reason is only accepted for rejection', 'reason')
+    request.adminDecision = { decision: body.decision, ...(requiresReason ? { reason: validateBoundedText(body.reason, 'reason', { min: 5, max: 1000 }) } : {}) }
+    if (!requiresReason && Object.hasOwn(body, 'reason')) return fail(response, 'reason is only accepted for rejection decisions', 'reason')
     return next()
   } catch (error) { return fail(response, error.message, error.field) }
 }

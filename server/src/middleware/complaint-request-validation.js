@@ -3,6 +3,7 @@ import {
   ComplaintValidationError,
   validateCancellationInput,
   validateComplaintDetails,
+  validateReopenExplanation,
 } from '../security/complaint-validation.js'
 
 function invalid(response, error) {
@@ -44,6 +45,19 @@ export function validateEditComplaint(request, response, next) {
 export function validateCancellation(request, response, next) {
   try {
     request.validatedCancellation = validateCancellationInput(request.body)
+    return next()
+  } catch (error) {
+    if (error instanceof ComplaintValidationError) return invalid(response, error)
+    return next(error)
+  }
+}
+
+export function validateReopenRequest(request, response, next) {
+  try {
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body) || Object.keys(request.body).some((key) => key !== 'explanation')) {
+      throw new ComplaintValidationError('Only explanation is accepted.', 'body')
+    }
+    request.validatedReopenExplanation = validateReopenExplanation(request.body.explanation)
     return next()
   } catch (error) {
     if (error instanceof ComplaintValidationError) return invalid(response, error)

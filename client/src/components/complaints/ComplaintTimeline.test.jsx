@@ -13,7 +13,7 @@ describe('complaint presentation components', () => {
       ...(type === 'repair_note_added' ? { message: 'Inspected the connector.' } : {}),
     }))
     render(<ComplaintTimeline activities={activities} />)
-    for (const title of ['Complaint submitted', 'Complaint details updated', 'Complaint cancelled', 'Complaint approved', 'Complaint rejected', 'Priority updated', 'Technician assigned', 'Technician reassigned', 'Technician started work', 'Repair update', 'Complaint marked resolved', 'Reopening requested', 'Complaint approved for review', 'Reopening request declined']) {
+    for (const title of ['Complaint submitted', 'Complaint details updated', 'Complaint cancelled', 'Complaint approved', 'Complaint rejected', 'Priority updated', 'Technician assigned', 'Technician reassigned', 'Technician started work', 'Repair update', 'Complaint marked resolved', 'Reopening requested', 'Reopening request approved', 'Reopening request rejected']) {
       expect(screen.getByText(title)).toBeTruthy()
     }
     expect(screen.getByText('Actor 1')).toBeTruthy()

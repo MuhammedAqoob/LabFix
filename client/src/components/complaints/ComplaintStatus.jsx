@@ -27,6 +27,10 @@ export function ComplaintStatus({ status }) {
   </span>
 }
 
+export function ReopenedBadge() {
+  return <span className="inline-flex items-center rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-900 ring-1 ring-inset ring-orange-300">Reopened</span>
+}
+
 export function ComplaintProgress({ status }) {
   if (['rejected', 'cancelled'].includes(status)) return null
   const completeThrough = Math.max(0, progress.findLastIndex(([, states]) => states.includes(status)))

@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
-import { createComplaint, listComplaints, viewComplaint, editComplaint, cancelComplaint } from '../controllers/complaint-controller.js'
+import { createComplaint, listComplaints, viewComplaint, editComplaint, cancelComplaint, requestReopening } from '../controllers/complaint-controller.js'
 import { requireDatabase } from '../middleware/database-availability.js'
 import { authenticate, requireRole } from '../middleware/authentication.js'
 import {
@@ -9,6 +9,7 @@ import {
   validateComplaintListQuery,
   validateCreateComplaint,
   validateEditComplaint,
+  validateReopenRequest,
 } from '../middleware/complaint-request-validation.js'
 import { Complaint } from '../models/complaint.js'
 
@@ -24,6 +25,13 @@ const createLimiter = rateLimit({
     code: 'rate_limited',
     message: 'Too many complaint submissions; try again later',
   }),
+})
+const reopenLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { status: 'error', code: 'rate_limited', message: 'Too many reopening requests; try again later' },
 })
 
 async function loadOwnedComplaint(request, response, next) {
@@ -42,3 +50,4 @@ complaintsRouter.get('/mine', requireDatabase, authenticate, requireRole('studen
 complaintsRouter.get('/:id', requireDatabase, authenticate, requireRole('student'), validateComplaintId, loadOwnedComplaint, viewComplaint)
 complaintsRouter.patch('/:id', requireDatabase, authenticate, requireRole('student'), validateComplaintId, loadOwnedComplaint, validateEditComplaint, editComplaint)
 complaintsRouter.post('/:id/cancellation', requireDatabase, authenticate, requireRole('student'), validateComplaintId, loadOwnedComplaint, validateCancellation, cancelComplaint)
+complaintsRouter.post('/:id/reopen-requests', reopenLimiter, requireDatabase, authenticate, requireRole('student'), validateComplaintId, loadOwnedComplaint, validateReopenRequest, requestReopening)

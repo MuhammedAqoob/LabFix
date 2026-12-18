@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { createTechnicianApi } from '../services/technician-api.js'
 import { AppShell } from '../components/layout/AppShell.jsx'
-import { ComplaintStatus, ComplaintProgress, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
+import { ComplaintStatus, ComplaintProgress, ReopenedBadge, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
 import { ComplaintTimeline } from '../components/complaints/ComplaintTimeline.jsx'
 import { EmptyState, InlineAlert, LoadingState } from '../components/ui/Feedback.jsx'
 
@@ -26,7 +26,7 @@ function ErrorNotice({ error }) { return <InlineAlert>{error}</InlineAlert> }
 
 function ComplaintRows({ complaints }) {
   return <section className="grid gap-3" aria-label="Assigned complaints">{complaints.map((complaint) => <Link className="info-card rounded-xl p-5 transition hover:shadow-md" to={`/technician/complaints/${complaint.id}`} key={complaint.id}>
-    <div className="flex flex-wrap justify-between gap-2"><strong>{complaint.title}</strong><span className="flex items-center gap-2"><ComplaintStatus status={complaint.status} /><span className="text-sm capitalize">{complaint.priority}</span></span></div>
+    <div className="flex flex-wrap justify-between gap-2"><strong>{complaint.title}</strong><span className="flex flex-wrap items-center gap-2">{complaint.wasReopened && <ReopenedBadge />}<ComplaintStatus status={complaint.status} /><span className="text-sm capitalize">{complaint.priority}</span></span></div>
     <p className="mt-2 text-sm text-slate-600">{label(complaint.category)} · {complaint.location.building}, {complaint.location.roomOrLab}</p>
     <p className="mt-1 text-xs text-slate-500">Updated {date(complaint.updatedAt)}</p>
   </Link>)}</section>
@@ -130,8 +130,9 @@ export function TechnicianComplaintPage() {
 
   if (!complaint) return <TechnicianShell title="Complaint workbench"><ErrorNotice error={error} />{!error && <p role="status">Loading complaint…</p>}<button className="mt-4 underline" onClick={() => setRetry((value) => value + 1)}>Retry</button></TechnicianShell>
   return <TechnicianShell title="Complaint workbench"><Link className="refresh-button mb-4" to="/technician">← Back to assigned work</Link><ErrorNotice error={error} />{notice && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800" role="status">{notice}</p>}
-    <article className="info-card rounded-2xl p-6"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><ComplaintStatus status={complaint.status} /></div><ComplaintProgress status={complaint.status} />
+    <article className="info-card rounded-2xl p-6"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><span className="flex flex-wrap items-center gap-2">{complaint.wasReopened && <ReopenedBadge />}<ComplaintStatus status={complaint.status} /></span></div><ComplaintProgress status={complaint.status} />
       <p className="mt-4 whitespace-pre-wrap">{complaint.description}</p><dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="font-medium">Category</dt><dd>{label(complaint.category)}</dd></div><div><dt className="font-medium">Location</dt><dd>{complaint.location.building}, {complaint.location.roomOrLab}</dd></div><div><dt className="font-medium">Priority</dt><dd className="capitalize">{complaint.priority}</dd></div><div><dt className="font-medium">Assignment</dt><dd>Currently assigned to you</dd></div><div><dt className="font-medium">Submitted</dt><dd>{date(complaint.createdAt)}</dd></div><div><dt className="font-medium">Last updated</dt><dd>{date(complaint.updatedAt)}</dd></div></dl>
+      {complaint.wasReopened && <section className="mt-5 rounded-lg border border-orange-300 bg-orange-50 p-4" aria-label="Student reopening explanation"><h3 className="font-semibold text-orange-950">Student reported the issue again</h3><p className="mt-1 text-sm text-orange-950">Review the latest explanation before starting or continuing the repair.</p><p className="mt-3 whitespace-pre-wrap text-slate-800">{complaint.activities?.findLast((activity) => activity.type === 'reopen_requested')?.message || 'No reopening explanation was recorded.'}</p></section>}
       {complaint.resolution && <section className="mt-5 rounded-lg bg-emerald-50 p-4"><h3 className="font-semibold">Resolution summary</h3><p className="mt-1 whitespace-pre-wrap">{complaint.resolution.summary}</p><p className="mt-2 text-xs">Resolved {date(complaint.resolution.resolvedAt)}</p></section>}
     </article>
     <section className="info-card mt-5 grid gap-4 rounded-2xl p-6"><h2 className="text-lg font-semibold">Work actions</h2>

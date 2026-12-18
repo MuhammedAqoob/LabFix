@@ -18,5 +18,8 @@ export function createComplaintsApi(request) {
     cancel(id, reason) {
       return request(`/complaints/${encodeURIComponent(id)}/cancellation`, { method: 'POST', body: reason ? { reason } : {} })
     },
+    requestReopening(id, explanation) {
+      return request(`/complaints/${encodeURIComponent(id)}/reopen-requests`, { method: 'POST', body: { explanation } })
+    },
   }
 }

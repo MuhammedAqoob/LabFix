@@ -1,10 +1,10 @@
 # LabFix current request and security flows
 
-Audit snapshot: Stage 3 Part 4 technician repair workflow. This describes the checked-in application source and local development defaults. It does not infer a production host, proxy, TLS terminator, browser policy, or database state.
+Audit snapshot: Stage 3 Part 5 student complaint reopening. This describes the checked-in application source and local development defaults. It does not infer a production host, proxy, TLS terminator, browser policy, or database state.
 
 ## Scope and architecture
 
-The browser is a React/Vite application. Its API client defaults to `http://localhost:3000/api/v1` and sends cookies with `credentials: 'include'`. The API is an Express application. MongoDB/Mongoose stores `User` and `Complaint` records. Authentication is a signed JWT in an HttpOnly cookie; the backend loads the current user on each authenticated request, so role and active-account checks use current database values rather than JWT role claims. The complaint record stores the student owner, current technician, workflow status, review/resolution data, and append-only activity entries.
+The browser is a React/Vite application. Its API client defaults to `http://localhost:3000/api/v1` and sends cookies with `credentials: 'include'`. The API is an Express application. MongoDB/Mongoose stores `User` and `Complaint` records. Authentication is a signed JWT in an HttpOnly cookie; the backend loads the current user on each authenticated request, so role and active-account checks use current database values rather than JWT role claims. The complaint record stores the student owner, current technician, workflow status, review/resolution data, and append-only activity entries. Reopening reuses that complaint document, clears its current technician, and appends the request and later admin decisions to the same history.
 
 Development startup is `npm.cmd --prefix server run dev` and `npm.cmd --prefix client run dev`. The server loads `server/.env` through dotenv before importing the app, then validates the JWT and CSRF secrets and starts listening before its three initial database connection attempts (5-second server selection timeout per attempt, 2-second then 4-second delays). The health route can therefore report `connecting` while those attempts run. Environment values and credentials are deliberately not reproduced here.
 
@@ -18,6 +18,8 @@ flowchart LR
 ```
 
 The dotted arrows show browser-supplied request credentials, not a separate backend network hop. The browser sends the cookies to the API; the API validates them. No direct browser-to-MongoDB path exists. CORS controls whether browsers may read cross-origin responses; it is not the authorization mechanism.
+
+Complaint lifecycle data travels through the same path for reopening: the student sends only an explanation; the API derives the owner/actor from the authenticated database-backed session and conditionally updates the existing complaint; the admin reads the full historical record and submits an explicit decision; assignment writes a new current technician only after approval. Activity actor names are loaded from User records for safe presentation, while the authorization boundary always uses current owner/current-assignee fields, not activity history.
 
 ## Global middleware and authentication contract
 
@@ -44,7 +46,7 @@ Every state-changing endpoint below has the global exact-Origin and CSRF checks.
 | GET `/api/v1/health` | Process and DB readiness | Public | No DB query; reflects Mongoose ready state | No route limiter; process/database status only |
 | GET `/api/v1/auth/csrf` | Issue CSRF token/cookie | Public | No DB; token signed and time-limited | No route limiter; token and expiry |
 | POST `/api/v1/auth/register` | Create student account | Public | DB required; only name/email/password; validated, email normalized, password hashed; role forced to student | 5/15 min; safe user and cookies |
-| POST `/api/v1/auth/login` | Authenticate account | Public | DB required; email/password validation; bcrypt verification including dummy hash for missing user; legacy account normalization/migration | 5/15 min; safe user and refreshed auth/CSRF cookies |
+| POST `/api/v1/auth/login` | Authenticate account | Public | DB required; email/password validation; bcrypt verification including dummy hash for missing user; legacy account normalization/migration | 30/IP and 15 min plus five failed credentials per normalized email/IP; safe user and refreshed auth/CSRF cookies |
 | POST `/api/v1/auth/logout` | Clear cookies | No JWT required | No DB; global Origin/CSRF required | No route limiter; 204 |
 | GET `/api/v1/auth/me` | Restore current session | JWT cookie; any active role | DB required; current User lookup | No route limiter; safe user |
 | POST `/api/v1/complaints` | Create student complaint | Active student | DB required; strict complaint body validation; owner set from auth; workflow starts at pending review | 20/15 min; safe complaint |
@@ -52,10 +54,11 @@ Every state-changing endpoint below has the global exact-Origin and CSRF checks.
 | GET `/api/v1/complaints/:id` | Student complaint detail | Active student | DB required; ID validation and owner-scoped lookup | No route limiter; safe detail and activity |
 | PATCH `/api/v1/complaints/:id` | Edit eligible complaint | Active student | DB required; ID/body validation; owner lookup; atomic owner/status/version update | No route limiter; safe updated complaint |
 | POST `/api/v1/complaints/:id/cancellation` | Request cancellation | Active student | DB required; ID/body validation; owner lookup; workflow and atomic versioned update | No route limiter; safe updated complaint |
+| POST `/api/v1/complaints/:id/reopen-requests` | Request reopening of a resolved complaint | Active student and authenticated owner | Global Origin/CSRF; 30/15 min; DB ready; JWT/current user; student role; ID and owner-scoped lookup; strict explanation-only body, 5–1000 chars; atomic update matching ID, owner, `resolved`, and `__v`, setting `reopen_requested`, clearing current technician, appending actor/time/explanation, incrementing version | Safe updated student complaint and full activity history |
 | GET `/api/v1/admin/complaints` | Admin complaint queue | Active admin | DB required; validated filters/page; safe projection | 120/15 min; page and counts |
 | GET `/api/v1/admin/users` | Admin user directory | Active admin | DB required; role/status/search/page validation; safe fields only | 120/15 min; user page/counts |
 | GET `/api/v1/admin/complaints/:id` | Admin complaint detail | Active admin | DB required; ID validation and lookup | 120/15 min; safe complaint/activity |
-| POST `/api/v1/admin/complaints/:id/decision` | Approve/reject/reopen decision | Active admin | DB required; ID, body, current-state and version validation | 200/15 min; safe updated complaint |
+| POST `/api/v1/admin/complaints/:id/decision` | Approve/reject initial review or approve/reject reopening (`approve_reopen`, `reject_reopen`) | Active admin | Global Origin/CSRF; 200/15 min; DB ready; JWT/current user; admin role; ID validation and complaint load; strict decision/reason validation; workflow state plus atomic ID/status/`__v` update and activity append | Safe updated complaint; rejection requires a 5–1000 character reason |
 | PUT `/api/v1/admin/complaints/:id/assignment` | Assign/reassign technician | Active admin | DB required; ID, current complaint, active technician target, body and current-state validation | 200/15 min; safe updated complaint |
 | PATCH `/api/v1/admin/complaints/:id/priority` | Change priority | Active admin | DB required; ID, body and current-state validation | 200/15 min; safe updated complaint |
 | GET `/api/v1/admin/technicians` | Assignment candidate list | Active admin | DB required; safe active technician projection | 120/15 min; list |
@@ -66,7 +69,32 @@ Every state-changing endpoint below has the global exact-Origin and CSRF checks.
 | POST `/api/v1/technician/complaints/:id/notes` | Append repair note | Active technician and current assignee | DB required; ID and note allowlist/length; only in-progress state; atomic append/version update | 60/15 min; safe updated complaint |
 | POST `/api/v1/technician/complaints/:id/resolve` | Record resolution and resolve | Active technician and current assignee | DB required; ID and summary allowlist/length; only in-progress state; atomic resolution/activity/version update | 60/15 min; safe updated complaint |
 
-All rate limits use express-rate-limit's default memory store, so counters are process-local. GET endpoints are not universally rate-limited: student reads and auth session/CSRF reads currently have no route-specific limiter. The technician routes added in Part 4 have separate 120-read and 60-write per 15-minute limits. Rate limiting is an abuse/throttling control, not an authorization boundary.
+All rate limits use express-rate-limit's default memory store, so counters are process-local and reset on process restart. Login uses a broad 30-submission/IP/15-minute limiter plus a five-confirmed-failure limiter per normalized email/IP/15 minutes; successful login clears the failure counter. Registration remains five/IP/15 minutes. Student reopening has a separate 30/IP/15-minute limiter. Admin decisions use the existing 200/IP/15-minute write limiter. GET endpoints are not universally rate-limited: student reads and auth session/CSRF reads currently have no route-specific limiter. Technician routes have separate 120-read and 60-write per 15-minute limits. Rate limiting is an abuse/throttling control, not an authorization boundary.
+
+## Complaint lifecycle and role permissions
+
+The implemented lifecycle is:
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending_review: student submits
+  pending_review --> approved: admin approves
+  pending_review --> rejected: admin rejects
+  approved --> assigned: admin assigns active technician
+  assigned --> in_progress: current technician starts work
+  in_progress --> resolved: current technician records resolution
+  resolved --> reopen_requested: owner requests reopening with explanation; current assignment cleared
+  reopen_requested --> approved: admin approves reopening
+  reopen_requested --> resolved: admin rejects reopening with reason
+```
+
+`currentTechnicianId` represents only the active assignee. Assignment and reassignment activity records retain historical technician IDs and timestamps for audit/presentation. Reopening clears the active field in the same atomic update as the status change and activity append. Historical assignment entries never authorize a technician. After approval, the complaint is unassigned (`approved`) until the admin uses the existing assignment route; that assignment adds a new `assignment` event and restores access only to the selected active technician.
+
+| Role | Reopening-related permissions |
+|---|---|
+| Student | Read own complaint and history; request reopening only while it is `resolved`, with an explanation. Cannot choose status or actor. |
+| Technician | Read/write only while `currentTechnicianId` equals their current account. No route exists for requesting or deciding reopening. Clearing the field revokes old assignment access. |
+| Admin | Read complete complaint/history; approve or reject only a `reopen_requested` complaint. Approval leaves it unassigned; assignment is a separate action available in `approved`. |
 
 ## Request flows
 
@@ -249,6 +277,99 @@ sequenceDiagram
 
 The preliminary scoped read protects non-disclosure. The write query independently repeats the current assignee, expected state, and version predicates. Concurrent requests therefore cannot both apply the same transition. Notes and resolution are appended; previous activity records are not overwritten. Technician serializers omit student account identity and password/authentication fields.
 
+### L. Student requests complaint reopening
+
+```mermaid
+sequenceDiagram
+  participant B as Student complaint detail
+  participant G as Global Express middleware
+  participant R as POST /complaints/:id/reopen-requests
+  participant M as MongoDB
+  B->>G: POST explanation + JWT cookie + Origin + CSRF cookie/header
+  G->>G: CORS, JSON parser, exact Origin, matching signed CSRF
+  G->>R: Continue to versioned complaints router
+  R->>R: 10/15 min route limit, DB readiness, JWT/current User, student role
+  R->>M: Find complaint by ID and authenticated student owner
+  R->>R: Validate strict explanation-only body (5–1000 characters)
+  R->>M: Atomic filter: ID + owner + resolved status + __v
+  R->>M: Set reopen_requested/currentTechnicianId=null; append actor/time/explanation; increment __v
+  alt one matching update
+    M-->>B: Safe updated complaint and complete activity history
+  else ownership changed or complaint missing
+    M-->>B: 404 complaint_not_found
+  else status/version changed or duplicate request
+    M-->>B: 409 complaint_changed
+  end
+```
+
+The browser may show the action only for a resolved complaint, but the endpoint independently enforces the current database-backed student role, owner, resolved state and version. A successful write preserves description, resolution and all previous activity entries. The new activity actor comes from `req.auth.user`; request body actor/owner/status fields are rejected.
+
+### M. Admin reviews a reopening request
+
+```mermaid
+sequenceDiagram
+  participant B as Admin complaint detail
+  participant G as Global Express middleware
+  participant R as Existing admin decision route
+  participant M as MongoDB
+  B->>G: POST decision + optional rejection reason + Origin/CSRF
+  G->>G: CORS, JSON, exact Origin, matching signed CSRF
+  G->>R: Continue to /admin/complaints/:id/decision
+  R->>R: Existing 200/15 min write limit, DB readiness, JWT/current User, admin role
+  R->>M: Load complaint and its __v
+  R->>R: Validate approve_reopen or reject_reopen; rejection reason is required
+  R->>M: Atomic filter: ID + reopen_requested status + __v
+  alt atomic decision matches current state/version
+    alt approve_reopen
+      R->>M: Set approved, keep currentTechnicianId null, store admin/time and append reopen_approved
+    else reject_reopen
+      R->>M: Set resolved, keep currentTechnicianId null, store admin/reason/time and append reopen_rejected
+    end
+    M-->>B: Reloaded safe detail with complete timeline and resolution
+  else another decision won or state changed
+    M-->>B: 409 conflict; no history overwritten
+  end
+```
+
+This reuses the existing admin decision endpoint, route limiter, middleware stack, controller, domain workflow and atomic versioned update. It does not introduce parallel decision logic. Queue/dashboard summaries are loaded from the same status grouping; returning to those pages triggers their normal fresh query.
+
+### N. Assignment after reopening approval
+
+```mermaid
+sequenceDiagram
+  participant B as Admin complaint detail
+  participant G as Global Express middleware
+  participant R as Existing assignment route
+  participant U as MongoDB User collection
+  participant C as MongoDB Complaint collection
+  B->>G: PUT /admin/complaints/:id/assignment with technicianId only + Origin/CSRF
+  G->>R: CORS/JSON/Origin/CSRF, existing write limit, DB, JWT and admin role
+  R->>C: Load approved complaint
+  R->>U: Verify selected account is an active technician
+  R->>R: Validate allowed body and assign transition
+  R->>C: Atomic ID/status/ __v update; set assigned/currentTechnicianId; append assignment activity
+  C-->>B: Reloaded complaint detail; technician candidate list refreshed
+  Note over R,C: No reassignment reason is required because reopening cleared the former active assignment
+```
+
+The same existing active-technician eligibility and version conflict checks apply. The workflow permits assignment from `approved`; it rejects assignment from `reopen_requested`.
+
+### O. Previous technician access revocation
+
+```mermaid
+sequenceDiagram
+  participant S as Student reopening request
+  participant C as Complaint document
+  participant T as Previous technician
+  S->>C: Atomic status update and currentTechnicianId=null
+  T->>C: GET detail / POST note / POST resolve
+  C->>C: Route lookup requires currentTechnicianId == authenticated technician ID
+  C-->>T: 404 complaint_not_found
+  Note over C,T: A stale write also repeats currentTechnicianId, expected status and __v in its atomic update
+```
+
+Historical technician IDs remain only in activity metadata for audit display. They are not consulted by technician routes or workflow authorization. A technician selected after admin approval gains access only when a new assignment operation sets `currentTechnicianId` to that technician.
+
 ### K. Error and degraded database response
 
 ```mermaid
@@ -280,6 +401,7 @@ The frontend request layer parses JSON and raises an Error using the API's messa
 |---|---|---|
 | Authentication | Signed JWT cookie; current account lookup and active check on each protected request | User ID/name/email/role only |
 | Student complaint item | Query includes authenticated `studentId`; updates include owner, current status and version | Student complaint fields and safe activity; no password/auth data |
+| Student reopening | Request update matches authenticated owner, `resolved` status, and version; current assignment is cleared atomically | Existing complaint detail and append-only reopen history |
 | Admin operations | Current authenticated role must be admin; workflow services validate current state and safe technician targets | Safe users/complaints, selected technician fields |
 | Technician item | Read and write scope includes authenticated `currentTechnicianId`; write repeats that scope atomically | Assigned complaint fields and activity, with no student account profile or authentication fields |
 | Cross-site writes | Exact configured Origin, signed matching CSRF cookie and header | Not applicable |
@@ -322,5 +444,13 @@ For activity display, complaint detail responses now batch-load referenced users
 The admin detail root cause was a coupled read: complaint detail and technician candidates were fetched with `Promise.all`, and the page rendered neither result if candidate loading failed. Resolved complaint review does not need assignment candidates. Detail now renders from the complaint response independently and only requests candidates for approved, assigned, or in-progress complaints where assignment controls exist. Assignment failure remains visible without hiding the complaint. Admin queue/detail serializers display the populated current technician using safe public fields while preserving the stored `currentTechnicianId` used by authorization. Assignment time is derived from the latest activity entry matching the current assignee when full history is loaded. Reassignment still uses the existing PUT contract, bounded required reason for reassignments, active-technician validation, status/version conditional update, and fresh detail read. The UI reloads detail and candidate technicians after success and displays request errors without reporting success. No route, authorization rule, status transition, database index, cookie setting, or CSRF behavior changed for this UX work.
 
 The UX regression tests cover read-only admin resolution display, current technician queue/detail fields, reassignment body/reason/error/refresh behavior, student-visible technician resolution, technician completion form validation, role navigation/profile identity/mobile drawer, known activity labels/deleted actor handling, and shared status rendering. Backend tests cover the safe batched actor lookup, names on assignment/reassignment, student and admin resolution visibility, and the existing role/current-assignee restrictions.
+
+## Stage 3 Part 5 change summary
+
+Students can request reopening of their own resolved complaint with a 5–1000 character explanation. The API applies the existing Origin, signed CSRF, JWT/current-account, active-role, database availability, and owner-scoping controls. The request atomically changes the same complaint to `reopen_requested`, clears `currentTechnicianId`, appends the student explanation and actor/time, and increments the document version. The browser shows an explanation form only for resolved complaints and a pending-review state after submission.
+
+Admins can approve or reject a reopening request through the existing decision endpoint. Approval sets the complaint to `approved`, where the existing assignment route can assign an active technician without a reassignment reason. Rejection requires a 5–1000 character reason, restores the workflow status to `resolved`, and does not restore the former assignment. Both decisions append a typed event and update review metadata atomically against the current status and version. The technician authorization scope remains the current assignment field, so clearing it at request time revokes the former technician's read and write access; historical activity remains available for audit and display.
+
+The reopening API tests exercise the complete complaint lifecycle, student ownership and validation, duplicate/concurrent requests, admin decision races and required rejection reasons, inactive technician rejection, assignment after approval, resolution history, previous technician access revocation, and Origin/CSRF/JWT/role/database-unavailable controls. Student and admin UI tests cover request/review controls and states. Browser automation or a manual browser walkthrough was not performed for this implementation.
 
 The audit artifact is documentation; this section records the implementation context at this stage and does not imply a commit.

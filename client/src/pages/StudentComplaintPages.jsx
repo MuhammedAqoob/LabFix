@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { createComplaintsApi } from '../services/complaints-api.js'
 import { AppShell } from '../components/layout/AppShell.jsx'
-import { ComplaintStatus, ComplaintProgress, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
+import { ComplaintStatus, ComplaintProgress, ReopenedBadge, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
 import { ComplaintTimeline } from '../components/complaints/ComplaintTimeline.jsx'
 import { EmptyState, LoadingState } from '../components/ui/Feedback.jsx'
 
@@ -85,7 +85,7 @@ function ComplaintCard({ complaint }) {
   return (
     <Link className="info-card block rounded-xl p-5 transition hover:shadow-md" to={`/student/complaints/${complaint.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="font-semibold">{complaint.title}</h3>
+        <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{complaint.title}</h3>{complaint.wasReopened && <ReopenedBadge />}</div>
         <ComplaintStatus status={complaint.status} />
       </div>
       <p className="mt-2 text-sm text-slate-600">{complaint.category.replaceAll('_', ' ')} · {complaint.location.building}, {complaint.location.roomOrLab}</p>
@@ -204,7 +204,11 @@ export function StudentComplaintDetailPage() {
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [reopening, setReopening] = useState(false)
+  const [reopenExplanation, setReopenExplanation] = useState('')
+  const [reopenValidation, setReopenValidation] = useState('')
   const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true)
@@ -261,6 +265,28 @@ export function StudentComplaintDetailPage() {
     }
   }
 
+  async function requestReopening(event) {
+    event.preventDefault()
+    const explanation = reopenExplanation.trim()
+    if (explanation.length < 5 || explanation.length > 1000) {
+      setReopenValidation('Explain why the issue is still faulty in 5 to 1000 characters.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setReopenValidation('')
+    try {
+      const result = await api.requestReopening(id, explanation)
+      setComplaint(result.complaint)
+      setReopening(false)
+      setNotice('Your reopening request was sent to the admin review queue.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (loading) return <PageShell title="Complaint details"><LoadingState>Loading complaint…</LoadingState></PageShell>
   if (error && !complaint) return <PageShell title="Complaint details"><p className="text-red-700" role="alert">{error}</p><button className="primary-link mt-4" type="button" onClick={load}>Retry</button></PageShell>
   if (!complaint) return <PageShell title="Complaint details"><p>Complaint not found.</p></PageShell>
@@ -268,6 +294,7 @@ export function StudentComplaintDetailPage() {
   return <PageShell title="Complaint details">
     <Link className="refresh-button mb-4 inline-flex" to="/student/complaints">← Back to My complaints</Link>
     {error && <p className="mb-4 text-red-700" role="alert">{error}</p>}
+    {notice && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-900" role="status">{notice}</p>}
     {editing
       ? <>
         <button className="mb-4 text-sm underline" type="button" onClick={() => setEditing(false)}>Back to complaint</button>
@@ -286,6 +313,16 @@ export function StudentComplaintDetailPage() {
           </dl>
           {complaint.review?.reason && <p className="mt-5 rounded-lg bg-amber-50 p-3">Review note: {complaint.review.reason}</p>}
           {complaint.resolution && <section className="mt-5 rounded-lg bg-emerald-50 p-4"><h3 className="font-semibold">Resolution</h3><p className="mt-1 whitespace-pre-wrap">{complaint.resolution.summary}</p><p className="mt-2 text-sm text-emerald-900">Resolved {formatDate(complaint.resolution.resolvedAt)}{complaint.resolution.resolvedBy?.name ? ` by ${complaint.resolution.resolvedBy.name}` : ''}</p></section>}
+          {complaint.status === 'reopen_requested' && <p className="mt-5 rounded-lg border border-orange-200 bg-orange-50 p-4 text-orange-950" role="status"><strong>Reopening request pending admin review.</strong> Your original complaint and repair history are still attached.</p>}
+          {complaint.status === 'resolved' && !reopening && <button className="primary-link mt-5" type="button" disabled={busy} onClick={() => { setReopening(true); setReopenValidation('') }}>Request Reopening</button>}
+          {complaint.status === 'resolved' && reopening && <form className="mt-5 grid gap-4 rounded-xl border border-orange-200 bg-orange-50/60 p-5" onSubmit={requestReopening} noValidate>
+            <div><h3 className="font-semibold">Request reopening</h3><p className="mt-1 text-sm text-slate-700">Explain why the issue is still faulty. This sends the existing complaint and its repair history back to the admin review queue.</p></div>
+            <label className="grid gap-2 text-sm font-medium" htmlFor="reopen-explanation">Why is the issue still faulty?
+              <textarea id="reopen-explanation" className="min-h-28 rounded-lg border border-slate-300 bg-white p-3" minLength="5" maxLength="1000" required value={reopenExplanation} onChange={(event) => { setReopenExplanation(event.target.value); setReopenValidation('') }} aria-invalid={Boolean(reopenValidation)} aria-describedby={reopenValidation ? 'reopen-explanation-error' : undefined} />
+            </label>
+            {reopenValidation && <p id="reopen-explanation-error" className="text-sm text-red-700" role="alert">{reopenValidation}</p>}
+            <div className="flex flex-wrap gap-3"><button className="primary-link" type="submit" disabled={busy}>{busy ? 'Sending request…' : 'Send to admin review'}</button><button className="refresh-button" type="button" disabled={busy} onClick={() => { setReopening(false); setReopenValidation('') }}>Cancel</button></div>
+          </form>}
           {complaint.status === 'pending_review' && <div className="mt-6 flex flex-wrap gap-3">
             <button className="primary-link" type="button" onClick={() => setEditing(true)}>Edit complaint</button>
             <div className="flex flex-wrap items-center gap-2">

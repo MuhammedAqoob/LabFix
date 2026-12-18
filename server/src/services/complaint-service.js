@@ -30,6 +30,7 @@ export function toStudentComplaint(complaint, { includeActivities = false, peopl
     location: complaint.location,
     priority: complaint.priority,
     status: complaint.status,
+    wasReopened: (complaint.activities || []).some((activity) => activity.type === 'reopen_requested'),
     createdAt: complaint.createdAt,
     updatedAt: complaint.updatedAt,
     ...(complaint.review ? {
@@ -82,7 +83,7 @@ export async function listStudentComplaints({ studentId, filters }) {
   const skip = (filters.page - 1) * filters.pageSize
   const [complaints, total, filteredTotal, grouped] = await Promise.all([
     Complaint.find(query)
-      .select('title description category location priority status createdAt updatedAt')
+      .select('title description category location priority status createdAt updatedAt activities.type')
       .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(filters.pageSize)
@@ -182,4 +183,40 @@ export async function cancelStudentComplaint({ complaint, studentId, actor, reas
   const stillOwned = await Complaint.exists({ _id: complaint._id, studentId })
   if (!stillOwned) serviceError(404, 'complaint_not_found', 'Complaint not found')
   serviceError(409, 'complaint_changed', 'Complaint is no longer pending review and cannot be cancelled.')
+}
+
+export async function requestStudentComplaintReopening({ complaint, studentId, actor, explanation }) {
+  let transition
+  try {
+    transition = decideComplaintTransition({
+      currentStatus: complaint.status,
+      action: 'request_reopen',
+      actorRole: actor.role,
+      context: { isOwner: String(complaint.studentId) === String(studentId) },
+      input: { explanation },
+    })
+  } catch (error) { workflowError(error) }
+
+  const updated = await Complaint.findOneAndUpdate(
+    { _id: complaint._id, studentId, status: 'resolved', __v: complaint.__v },
+    {
+      $set: { status: transition.nextStatus, currentTechnicianId: null },
+      $push: { activities: {
+        type: 'reopen_requested',
+        actorId: actor._id,
+        timestamp: new Date(),
+        message: explanation,
+      } },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after', runValidators: true },
+  )
+  if (updated) {
+    const people = await loadActivityPeople([updated])
+    return toStudentComplaint(updated, { includeActivities: true, people })
+  }
+
+  const stillOwned = await Complaint.exists({ _id: complaint._id, studentId })
+  if (!stillOwned) serviceError(404, 'complaint_not_found', 'Complaint not found')
+  serviceError(409, 'complaint_changed', 'Complaint changed while you were requesting reopening. Refresh and try again.')
 }

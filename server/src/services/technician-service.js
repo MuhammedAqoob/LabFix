@@ -29,6 +29,7 @@ export function toTechnicianComplaint(complaint, { summary = false, people = new
     location: complaint.location,
     priority: complaint.priority,
     status: complaint.status,
+    wasReopened: (complaint.activities || []).some((event) => event.type === 'reopen_requested'),
     createdAt: complaint.createdAt,
     updatedAt: complaint.updatedAt,
     ...(!summary ? {
@@ -56,7 +57,7 @@ export async function listAssignedComplaints({ technicianId, filters }) {
   const skip = (filters.page - 1) * filters.pageSize
   const workloadQuery = { currentTechnicianId: technicianId }
   const [rows, total, grouped] = await Promise.all([
-    Complaint.find(query).select('title category location priority status createdAt updatedAt')
+    Complaint.find(query).select('title category location priority status createdAt updatedAt activities.type')
       .sort({ updatedAt: -1, _id: -1 }).skip(skip).limit(filters.pageSize).lean(),
     Complaint.countDocuments(query),
     Complaint.aggregate([{ $match: workloadQuery }, { $group: { _id: '$status', count: { $sum: 1 } } }]),

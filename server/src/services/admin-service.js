@@ -29,6 +29,7 @@ function complaintView(complaint, { summary = false, people = new Map() } = {}) 
     location: complaint.location,
     priority: complaint.priority,
     status: complaint.status,
+    wasReopened: (complaint.activities || []).some((event) => event.type === 'reopen_requested'),
     createdAt: complaint.createdAt,
     updatedAt: complaint.updatedAt,
     student: student ? { id: idOf(student), name: student.name, email: student.email } : { id: idOf(complaint.studentId) },
@@ -52,7 +53,7 @@ export async function listAdminComplaints(filters) {
   const query = Object.fromEntries(['status', 'category', 'priority'].filter((key) => filters[key]).map((key) => [key, filters[key]]))
   const skip = (filters.page - 1) * filters.pageSize
   const [rows, total, grouped] = await Promise.all([
-    Complaint.find(query).select('title category location priority status studentId currentTechnicianId createdAt updatedAt')
+    Complaint.find(query).select('title category location priority status studentId currentTechnicianId createdAt updatedAt activities.type')
       .populate({ path: 'studentId', select: 'name email' }).populate({ path: 'currentTechnicianId', select: 'name email role isActive' })
       .sort({ createdAt: -1, _id: -1 }).skip(skip).limit(filters.pageSize).lean(),
     Complaint.countDocuments(query),
@@ -90,12 +91,19 @@ async function versionedUpdate(complaint, states, update) {
 }
 
 export async function decideAdminComplaint({ complaint, actor, decision, reason }) {
-  const approved = decision === 'approve'
-  const action = approved ? 'approve' : 'reject'
+  const reopening = ['approve_reopen', 'reject_reopen'].includes(decision)
+  const rejected = ['reject', 'reject_reopen'].includes(decision)
+  const approved = !rejected
+  const action = decision
   const timestamp = new Date()
-  const updated = await versionedUpdate(complaint, ['pending_review'], {
-    set: { status: approved ? 'approved' : 'rejected', review: { decision: approved ? 'approved' : 'rejected', actorId: actor._id, ...(reason ? { reason } : {}), reviewedAt: timestamp } },
-    activity: { type: approved ? 'approval' : 'rejection', actorId: actor._id, timestamp, ...(reason ? { message: reason } : {}) },
+  const nextStatus = reopening ? (approved ? 'approved' : 'resolved') : (approved ? 'approved' : 'rejected')
+  const updated = await versionedUpdate(complaint, [reopening ? 'reopen_requested' : 'pending_review'], {
+    set: {
+      status: nextStatus,
+      ...(reopening ? { currentTechnicianId: null } : {}),
+      review: { decision: reopening ? (approved ? 'reopen_approved' : 'reopen_rejected') : (approved ? 'approved' : 'rejected'), actorId: actor._id, ...(reason ? { reason } : {}), reviewedAt: timestamp },
+    },
+    activity: { type: reopening ? (approved ? 'reopen_approved' : 'reopen_rejected') : (approved ? 'approval' : 'rejection'), actorId: actor._id, timestamp, ...(reason ? { message: reason } : {}) },
     input: { reason }, actor, action,
   })
   return getAdminComplaint(updated._id)

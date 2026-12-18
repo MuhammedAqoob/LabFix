@@ -36,6 +36,7 @@ function makeFetch({ user = student, listResult, complaintResult = complaint, cr
     if (path.endsWith('/auth/me')) return meResponses.shift() || jsonResponse({ user })
     if (path.includes('/complaints/mine?')) return listResult || jsonResponse({ complaints: [], pagination: { page: 1, pageSize: 5, total: 0, pages: 0 }, summary: { total: 0, byStatus: {} } })
     if (path.endsWith('/complaints') && method === 'POST') return createResult || jsonResponse({ complaint })
+    if (path.endsWith('/reopen-requests') && method === 'POST') return jsonResponse({ complaint: { ...complaintResult, status: 'reopen_requested', activities: [...(complaintResult.activities || []), { type: 'reopen_requested', actor: { name: student.name, role: 'student' }, timestamp: '2026-12-18T10:00:00.000Z', message: JSON.parse(options.body).explanation }] } })
     if (path.endsWith('/complaint-1') && method === 'GET') return jsonResponse({ complaint: complaintResult })
     if (path.endsWith('/complaint-1') && method === 'PATCH') return jsonResponse({ complaint: { ...complaint, ...JSON.parse(options.body) } })
     if (path.endsWith('/complaint-1/cancellation') && method === 'POST') return jsonResponse({ complaint: { ...complaint, status: 'cancelled' } })
@@ -133,6 +134,26 @@ describe('student complaint pages', () => {
     await screen.findByRole('heading', { name: 'Complaint details' })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit complaint' })).toBeNull())
     expect(screen.queryByRole('button', { name: 'Cancel complaint' })).toBeNull()
+  })
+
+  it('lets a student request reopening only for resolved complaints and preserves the explanation on failure', async () => {
+    const resolved = { ...complaint, status: 'resolved', resolution: { summary: 'Replaced the cable and verified the projector.', resolvedAt: '2026-12-17T11:00:00.000Z', resolvedBy: { name: 'Technician', role: 'technician' } } }
+    const fetchMock = makeFetch({ complaintResult: resolved })
+    vi.stubGlobal('fetch', fetchMock)
+    render(testApp('/student/complaints/complaint-1'))
+    await screen.findByRole('heading', { name: 'Complaint details' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Request Reopening' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send to admin review' }))
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Explain why the issue is still faulty in 5 to 1000 characters.')
+
+    const explanation = 'The projector still flickers after running for several minutes.'
+    fireEvent.change(screen.getByLabelText('Why is the issue still faulty?'), { target: { value: explanation } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send to admin review' }))
+    expect(await screen.findByText('Your reopening request was sent to the admin review queue.')).toBeTruthy()
+    expect(screen.getByText('Reopening request pending admin review.')).toBeTruthy()
+    expect(screen.getByText(explanation)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Request Reopening' })).toBeNull()
+    expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith('/complaints/complaint-1/reopen-requests') && JSON.parse(options.body).explanation === explanation)).toBe(true)
   })
 
   it('shows a technician resolution and human-readable repair history to the student', async () => {

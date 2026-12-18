@@ -43,7 +43,11 @@ beforeEach(() => {
     ] }
     if (path.endsWith(`/${complaint.id}`)) return { complaint: complaintRecord }
     if (path.endsWith('/decision')) {
-      complaintRecord = { ...complaintRecord, status: 'approved', activities: [...complaintRecord.activities, { type: 'approval', actor: { name: 'Admin', role: 'admin' }, timestamp: '2026-01-01T01:00:00Z' }] }
+      const decision = options.body.decision
+      const reopening = decision.endsWith('_reopen')
+      const rejected = decision.startsWith('reject')
+      const type = reopening ? (rejected ? 'reopen_rejected' : 'reopen_approved') : (rejected ? 'rejection' : 'approval')
+      complaintRecord = { ...complaintRecord, status: reopening ? (rejected ? 'resolved' : 'approved') : (rejected ? 'rejected' : 'approved'), currentTechnician: reopening ? null : complaintRecord.currentTechnician, review: { decision, ...(options.body.reason ? { reason: options.body.reason } : {}), reviewedAt: '2026-01-01T01:00:00Z' }, activities: [...complaintRecord.activities, { type, actor: { name: 'Admin', role: 'admin' }, timestamp: '2026-01-01T01:00:00Z', ...(options.body.reason ? { message: options.body.reason } : {}) }] }
       return { complaint: complaintRecord }
     }
     if (path.endsWith('/assignment')) {
@@ -51,7 +55,8 @@ beforeEach(() => {
       if (options.body.reason && options.body.reason.length < 5) throw new Error('Reassignment reason is too short')
       const previousTechnician = complaintRecord.currentTechnician
       const nextTechnician = { id: options.body.technicianId, name: 'Next Technician', email: 'next@example.test', role: 'technician', isActive: true, assignedAt: '2026-01-01T02:00:00Z' }
-      complaintRecord = { ...complaintRecord, status: 'assigned', currentTechnician: nextTechnician, activities: [...complaintRecord.activities, { type: 'reassignment', actor: { name: 'Admin', role: 'admin' }, timestamp: nextTechnician.assignedAt, message: options.body.reason, metadata: { previousTechnician: { name: previousTechnician.name, email: previousTechnician.email }, technician: { name: nextTechnician.name, email: nextTechnician.email } } }] }
+      const reassigning = ['assigned', 'in_progress'].includes(complaintRecord.status)
+      complaintRecord = { ...complaintRecord, status: 'assigned', currentTechnician: nextTechnician, activities: [...complaintRecord.activities, { type: reassigning ? 'reassignment' : 'assignment', actor: { name: 'Admin', role: 'admin' }, timestamp: nextTechnician.assignedAt, ...(reassigning ? { message: options.body.reason, metadata: { previousTechnician: previousTechnician ? { name: previousTechnician.name, email: previousTechnician.email } : undefined, technician: { name: nextTechnician.name, email: nextTechnician.email } } } : { metadata: { technician: { name: nextTechnician.name, email: nextTechnician.email } } }) }] }
       return { complaint: complaintRecord }
     }
     return { complaint: complaintRecord }
@@ -80,6 +85,39 @@ describe('admin pages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('Complaint approved.')).toBeTruthy()
     expect(apiRequest).toHaveBeenCalledWith(`/admin/complaints/${complaint.id}/decision`, { method: 'POST', body: { decision: 'approve' } })
+  })
+
+  it('reviews a reopening request, requires a rejection reason, and refreshes the complete history', async () => {
+    complaintRecord = { ...complaintRecord, status: 'reopen_requested', currentTechnician: null, resolution: { summary: 'Replaced the cable and tested the projector.', resolvedAt: '2026-01-01T00:20:00Z', resolvedBy: { name: 'Technician', role: 'technician' } }, activities: [
+      { type: 'assignment', actor: { name: 'Admin', role: 'admin' }, timestamp: '2026-01-01T00:01:00Z', metadata: { technician: { name: 'Technician A' } } },
+      { type: 'repair_note_added', actor: { name: 'Technician A', role: 'technician' }, timestamp: '2026-01-01T00:10:00Z', message: 'Re-seated the connector.' },
+      { type: 'resolution', actor: { name: 'Technician A', role: 'technician' }, timestamp: '2026-01-01T00:20:00Z', message: 'Replaced the cable and tested the projector.' },
+      { type: 'reopen_requested', actor: { name: 'Test Student', role: 'student' }, timestamp: '2026-01-02T00:00:00Z', message: 'The projector flickers again after the repair.' },
+    ] }
+    render(<MemoryRouter initialEntries={[`/admin/complaints/${complaint.id}`]}><Routes><Route path="/admin/complaints/:id" element={<AdminComplaintDetailPage />} /></Routes></MemoryRouter>)
+    expect(await screen.findByRole('region', { name: 'Student reopening request' })).toBeTruthy()
+    expect(screen.getByText('Re-seated the connector.')).toBeTruthy()
+    expect(screen.getAllByText('The projector flickers again after the repair.')).toHaveLength(2)
+    const reject = screen.getByRole('button', { name: 'Reject reopening' })
+    expect(reject.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Reopening rejection explanation'), { target: { value: 'Issue was retested successfully.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reject reopening' }))
+    expect(await screen.findByText('Reopening rejected. The complaint remains resolved.')).toBeTruthy()
+    expect(screen.getByText('Reopening request rejected')).toBeTruthy()
+    expect(apiRequest).toHaveBeenCalledWith(`/admin/complaints/${complaint.id}/decision`, { method: 'POST', body: { decision: 'reject_reopen', reason: 'Issue was retested successfully.' } })
+  })
+
+  it('approves reopening into approved/unassigned state and permits a new assignment without reassignment reason', async () => {
+    complaintRecord = { ...complaintRecord, status: 'reopen_requested', currentTechnician: null, resolution: { summary: 'Original repair was completed.', resolvedAt: '2026-01-01T00:20:00Z' }, activities: [{ type: 'reopen_requested', actor: { name: 'Test Student', role: 'student' }, timestamp: '2026-01-02T00:00:00Z', message: 'The fault returned.' }] }
+    render(<MemoryRouter initialEntries={[`/admin/complaints/${complaint.id}`]}><Routes><Route path="/admin/complaints/:id" element={<AdminComplaintDetailPage />} /></Routes></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve reopening' }))
+    expect(await screen.findByText('Reopening approved. The complaint is ready for technician assignment.')).toBeTruthy()
+    const select = screen.getByLabelText('Technician')
+    fireEvent.change(select, { target: { value: 'next-tech' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Assign technician' }))
+    expect(await screen.findByText('Technician assigned.')).toBeTruthy()
+    expect(apiRequest).toHaveBeenCalledWith(`/admin/complaints/${complaint.id}/assignment`, { method: 'PUT', body: { technicianId: 'next-tech' } })
+    expect(apiRequest).not.toHaveBeenCalledWith(`/admin/complaints/${complaint.id}/assignment`, expect.objectContaining({ body: expect.objectContaining({ reason: expect.anything() }) }))
   })
 
   it('shows current technician and reassigns with a required reason, then reloads detail and candidates', async () => {
