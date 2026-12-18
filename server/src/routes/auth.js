@@ -9,17 +9,17 @@ import { issueCsrfToken } from '../security/csrf.js'
 import { signAuthToken } from '../security/jwt.js'
 import { hashPassword, verifyPassword } from '../security/passwords.js'
 import { normalizeEmail, rejectUnknownFields, validateEmail, validateName, validatePassword } from '../security/validation.js'
+import { failedCredentialLimitReached, loginIpLimiter, prepareLoginCredentials, recordFailedCredential, resetFailedCredentialCounter } from '../middleware/login-rate-limits.js'
 
 export const authRouter = Router()
-const limits = {
+const registrationLimits = {
   windowMs: 15 * 60 * 1000,
   limit: 5,
   standardHeaders: true,
   legacyHeaders: false,
   message: { status: 'error', code: 'rate_limited', message: 'Too many attempts; try again later' },
 }
-const loginLimiter = rateLimit(limits)
-const registrationLimiter = rateLimit(limits)
+const registrationLimiter = rateLimit(registrationLimits)
 const dummyPasswordHash = await hashPassword(randomBytes(32).toString('base64url'))
 
 function issueCsrfCookie(response) {
@@ -81,17 +81,20 @@ authRouter.post('/register', registrationLimiter, requireDatabase, async (reques
   }
 })
 
-authRouter.post('/login', loginLimiter, requireDatabase, async (request, response, next) => {
+authRouter.post('/login', loginIpLimiter, prepareLoginCredentials, requireDatabase, async (request, response, next) => {
   try {
-    const email = typeof request.body?.email === 'string' ? normalizeEmail(request.body.email) : ''
-    const password = typeof request.body?.password === 'string' ? request.body.password : ''
-    if (!email || !password || Buffer.byteLength(password, 'utf8') > 72 || email.length > 254) {
-      return response.status(400).json({ status: 'error', code: 'invalid_credentials', message: 'Email or password is invalid' })
-    }
+    const { email, password } = request.loginCredentials
 
     const user = await findUserByEmail(email)
     const passwordMatches = await verifyPassword(password, user?.passwordHash || dummyPasswordHash)
-    if (!user || user.isActive === false || user.active === false || !passwordMatches) {
+    if (!user || !passwordMatches) {
+      if (failedCredentialLimitReached(request)) {
+        return response.status(429).json({ status: 'error', code: 'rate_limited', message: 'Too many failed sign-in attempts; try again later' })
+      }
+      recordFailedCredential(request)
+      return response.status(401).json({ status: 'error', code: 'invalid_credentials', message: 'Invalid email or password' })
+    }
+    if (user.isActive === false || user.active === false) {
       return response.status(401).json({ status: 'error', code: 'invalid_credentials', message: 'Invalid email or password' })
     }
 
@@ -109,7 +112,9 @@ authRouter.post('/login', loginLimiter, requireDatabase, async (request, respons
     if (!user.passwordHash.startsWith('$2')) user.passwordHash = await hashPassword(password)
     if (user.isModified()) await user.save()
 
-    return createAuthResponse(user, response)
+    const authResponse = await createAuthResponse(user, response)
+    resetFailedCredentialCounter(request)
+    return authResponse
   } catch (error) {
     return next(error)
   }

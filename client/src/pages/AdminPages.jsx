@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { createAdminApi } from '../services/admin-api.js'
+import { AppShell } from '../components/layout/AppShell.jsx'
+import { ComplaintStatus, ComplaintProgress, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
+import { ComplaintTimeline } from '../components/complaints/ComplaintTimeline.jsx'
+import { EmptyState, InlineAlert, LoadingState } from '../components/ui/Feedback.jsx'
 
-const statuses = ['pending_review', 'approved', 'rejected', 'assigned', 'in_progress', 'resolved', 'cancelled']
+const statuses = ['pending_review', 'approved', 'rejected', 'assigned', 'in_progress', 'resolved', 'reopen_requested', 'cancelled']
 const categories = ['hardware', 'software', 'network', 'projector_av', 'account_access', 'other']
 const priorities = ['low', 'normal', 'high']
 const label = (value) => value?.replaceAll('_', ' ') || '—'
@@ -15,17 +19,10 @@ function useAdminApi() {
 }
 
 function AdminShell({ title, children }) {
-  const { logout, user } = useAuth()
-  const navigate = useNavigate()
-  async function signOut() { await logout(); navigate('/login', { replace: true }) }
-  return <main className="min-h-screen px-5 py-8 sm:px-8"><div className="mx-auto max-w-6xl">
-    <header className="mb-8 flex flex-wrap items-center justify-between gap-4"><Link className="brand" to="/admin">Lab<span className="brand-accent">Fix</span> Admin</Link>
-      <nav className="flex flex-wrap items-center gap-4 text-sm"><Link to="/admin">Dashboard</Link><Link to="/admin/complaints">Review queue</Link><Link to="/admin/users">Users</Link><Link to="/admin/technicians">Technicians</Link><span>{user.name}</span><button className="underline" type="button" onClick={signOut}>Sign out</button></nav>
-    </header><h1 className="mb-6 text-3xl font-semibold">{title}</h1>{children}
-  </div></main>
+  return <AppShell title={title} wide>{children}</AppShell>
 }
 
-function ErrorNotice({ error }) { return error ? <p className="rounded-lg bg-red-50 p-3 text-red-800" role="alert">{error}</p> : null }
+function ErrorNotice({ error }) { return <InlineAlert>{error}</InlineAlert> }
 
 export function AdminDashboardPage() {
   const api = useAdminApi()
@@ -33,7 +30,7 @@ export function AdminDashboardPage() {
   const [error, setError] = useState('')
   useEffect(() => { api.listComplaints({ page: 1, pageSize: 8 }).then(setData).catch((e) => setError(e.message)) }, [api])
   return <AdminShell title="Admin dashboard"><ErrorNotice error={error} />
-    {!data ? <p role="status">Loading complaint summary…</p> : <>
+    {!data ? <LoadingState>Loading complaint summary…</LoadingState> : <>
       <section className="mb-6 grid gap-3 sm:grid-cols-4" aria-label="Complaint summary">
         {[['Pending review', data.summary.pendingReview], ['Approved, unassigned', data.summary.approvedUnassigned], ['Assigned', data.summary.assigned], ['In progress', data.summary.inProgress]].map(([name, count]) => <article className="info-card rounded-xl p-5" key={name}><strong className="text-2xl">{count}</strong><p>{name}</p></article>)}
       </section>
@@ -89,7 +86,7 @@ export function AdminUsersPage() {
     <ErrorNotice error={error} />
     {!result ? !error && <p role="status">Loading users…</p> : <>
       {result.users.length === 0
-        ? <section className="info-card rounded-xl p-6"><h2 className="font-semibold">No users found</h2><p className="mt-2 text-slate-600">Try changing the search or filters.</p></section>
+        ? <EmptyState title="No users found">Try changing the search or filters.</EmptyState>
         : <section className="grid gap-3" aria-label="Users">{result.users.map((person) => <article className="info-card flex flex-wrap items-start justify-between gap-3 rounded-xl p-5" key={person.id}>
           <div><h2 className="font-semibold">{person.name}</h2><p className="mt-1 text-sm text-slate-600">{person.email}</p><p className="mt-2 text-xs text-slate-500">Registered {date(person.createdAt)}</p></div>
           <div className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-3 py-1 text-sm capitalize">{person.role}</span><span className={`rounded-full px-3 py-1 text-sm ${person.isActive ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>{person.isActive ? 'Active' : 'Inactive'}</span></div>
@@ -101,8 +98,9 @@ export function AdminUsersPage() {
 
 function ComplaintRows({ complaints }) {
   return <section className="grid gap-3">{complaints.map((item) => <Link className="info-card rounded-xl p-4 hover:shadow" to={`/admin/complaints/${item.id}`} key={item.id}>
-    <div className="flex flex-wrap justify-between gap-2"><strong>{item.title}</strong><span className="capitalize">{label(item.status)} · {item.priority}</span></div>
+    <div className="flex flex-wrap justify-between gap-2"><strong>{item.title}</strong><span className="flex items-center gap-2"><ComplaintStatus status={item.status} /><span className="text-sm capitalize">{item.priority}</span></span></div>
     <p className="mt-1 text-sm text-slate-600">{item.student?.name || 'Student'} · {label(item.category)} · {item.location.building}, {item.location.roomOrLab}</p>
+    {item.currentTechnician && <p className="mt-2 text-sm text-slate-700">Assigned to <strong>{item.currentTechnician.name}</strong>{item.currentTechnician.email ? ` (${item.currentTechnician.email})` : ''}{item.currentTechnician.assignedAt ? ` · Since ${date(item.currentTechnician.assignedAt)}` : ''}</p>}
     <time className="mt-1 block text-xs text-slate-500">{date(item.createdAt)}</time>
   </Link>)}</section>
 }
@@ -118,12 +116,12 @@ export function AdminComplaintQueuePage() {
   function update(key, value) { setPage(1); setFilters((current) => ({ ...current, [key]: value })) }
   return <AdminShell title="Complaint review queue"><ErrorNotice error={error} />
     <section className="mb-5 flex flex-wrap gap-3" aria-label="Complaint filters">
-      <select aria-label="Filter by status" className="rounded-lg border p-2" value={filters.status} onChange={(e) => update('status', e.target.value)}><option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}</select>
+      <select aria-label="Filter by status" className="rounded-lg border p-2" value={filters.status} onChange={(e) => update('status', e.target.value)}><option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{complaintStatusLabel(item)}</option>)}</select>
       <select aria-label="Filter by category" className="rounded-lg border p-2" value={filters.category} onChange={(e) => update('category', e.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item} value={item}>{label(item)}</option>)}</select>
       <select aria-label="Filter by priority" className="rounded-lg border p-2" value={filters.priority} onChange={(e) => update('priority', e.target.value)}><option value="">All priorities</option>{priorities.map((item) => <option key={item}>{item}</option>)}</select>
       <button className="refresh-button" type="button" onClick={() => setReload((n) => n + 1)}>Refresh</button>
     </section>
-    {!data ? <p role="status">Loading complaints…</p> : <><ComplaintRows complaints={data.complaints} />
+    {!data ? <LoadingState>Loading complaints…</LoadingState> : <><ComplaintRows complaints={data.complaints} />
       {data.complaints.length === 0 && <p>No complaints match these filters.</p>}
       <div className="mt-5 flex items-center gap-4"><button className="refresh-button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Previous</button><span>Page {page} of {Math.max(1, data.pagination.pages)}</span><button className="refresh-button" disabled={page >= data.pagination.pages} onClick={() => setPage((n) => n + 1)}>Next</button></div>
     </>}
@@ -137,6 +135,7 @@ export function AdminComplaintDetailPage() {
   const [technicians, setTechnicians] = useState([])
   const [technicianId, setTechnicianId] = useState('')
   const [reason, setReason] = useState('')
+  const [assignmentValidation, setAssignmentValidation] = useState('')
   const [rejectReason, setRejectReason] = useState('')
   const [priority, setPriority] = useState('normal')
   const [busy, setBusy] = useState(false)
@@ -145,30 +144,47 @@ export function AdminComplaintDetailPage() {
   const [reload, setReload] = useState(0)
   const load = useCallback(async () => {
     setError('')
-    try { const [result, techs] = await Promise.all([api.getComplaint(id), api.technicians()]); setComplaint(result.complaint); setPriority(result.complaint.priority); setTechnicians(techs.technicians) }
+    try {
+      const result = await api.getComplaint(id)
+      setComplaint(result.complaint)
+      setPriority(result.complaint.priority)
+      if (result.complaint.status === 'approved' || ['assigned', 'in_progress'].includes(result.complaint.status)) {
+        try { setTechnicians((await api.technicians()).technicians) }
+        catch (candidateError) { setTechnicians([]); setError(candidateError.message) }
+      } else setTechnicians([])
+    }
     catch (e) { setError(e.message) }
   }, [api, id])
   useEffect(() => { load() }, [load, reload])
   async function act(operation, success) {
     setBusy(true); setError(''); setNotice('')
-    try { const result = await operation(); if (result?.complaint) setComplaint(result.complaint); else await load(); setNotice(success); setReason(''); setRejectReason('') }
+    try { const result = await operation(); if (result?.complaint) setComplaint(result.complaint); setNotice(success); setReason(''); setRejectReason(''); setTechnicianId(''); await load() }
     catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  function submitAssignment() {
+    const normalizedReason = reason.trim()
+    if (!technicianId) { setAssignmentValidation('Select an active technician.'); return }
+    if (reassigning && normalizedReason.length < 5) { setAssignmentValidation('Reason must contain at least 5 characters.'); return }
+    if (reassigning && normalizedReason.length > 1000) { setAssignmentValidation('Reason must be no more than 1000 characters.'); return }
+    setAssignmentValidation('')
+    void act(() => api.assign(id, technicianId, reassigning ? normalizedReason : undefined), reassigning ? 'Technician reassigned.' : 'Technician assigned.')
   }
   const reassigning = complaint && ['assigned', 'in_progress'].includes(complaint.status)
   if (!complaint) return <AdminShell title="Complaint details"><ErrorNotice error={error} />{!error && <p role="status">Loading complaint…</p>}<button className="mt-4 underline" onClick={() => setReload((n) => n + 1)}>Retry</button></AdminShell>
-  return <AdminShell title="Complaint review"><ErrorNotice error={error} />{notice && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800" role="status">{notice}</p>}
-    <article className="info-card rounded-2xl p-6"><div className="flex flex-wrap justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><span className="capitalize">{label(complaint.status)}</span></div>
-      <p className="mt-4 whitespace-pre-wrap">{complaint.description}</p><dl className="mt-5 grid gap-3 sm:grid-cols-2"><div><dt className="font-medium">Student</dt><dd>{complaint.student.name} · {complaint.student.email}</dd></div><div><dt className="font-medium">Category</dt><dd>{label(complaint.category)}</dd></div><div><dt className="font-medium">Location</dt><dd>{complaint.location.building}, {complaint.location.roomOrLab}</dd></div><div><dt className="font-medium">Priority</dt><dd className="capitalize">{complaint.priority}</dd></div><div><dt className="font-medium">Technician</dt><dd>{complaint.currentTechnician?.name || 'Unassigned'}</dd></div><div><dt className="font-medium">Submitted</dt><dd>{date(complaint.createdAt)}</dd></div></dl>
+  return <AdminShell title="Complaint review"><Link className="refresh-button mb-4" to="/admin/complaints">← Back to complaint queue</Link><ErrorNotice error={error} />{notice && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800" role="status">{notice}</p>}
+    <article className="info-card rounded-2xl p-6"><div className="flex flex-wrap justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><ComplaintStatus status={complaint.status} /></div>
+      <ComplaintProgress status={complaint.status} />
+      <p className="mt-4 whitespace-pre-wrap">{complaint.description}</p><dl className="mt-5 grid gap-3 sm:grid-cols-2"><div><dt className="font-medium">Student</dt><dd>{complaint.student.name} · {complaint.student.email}</dd></div><div><dt className="font-medium">Category</dt><dd>{label(complaint.category)}</dd></div><div><dt className="font-medium">Location</dt><dd>{complaint.location.building}, {complaint.location.roomOrLab}</dd></div><div><dt className="font-medium">Priority</dt><dd className="capitalize">{complaint.priority}</dd></div><div><dt className="font-medium">Current technician</dt><dd>{complaint.currentTechnician ? <><strong>{complaint.currentTechnician.name}</strong>{complaint.currentTechnician.email && <span> · {complaint.currentTechnician.email}</span>}</> : 'No technician assigned'}</dd><dd className="text-sm text-slate-500">{complaint.currentTechnician ? `Current assignment · ${complaint.currentTechnician.assignedAt ? date(complaint.currentTechnician.assignedAt) : 'time unavailable'}` : 'Unassigned'}</dd></div><div><dt className="font-medium">Submitted</dt><dd>{date(complaint.createdAt)}</dd></div></dl>
       {complaint.review && <p className="mt-4">Review: {label(complaint.review.decision)}{complaint.review.reason ? ` — ${complaint.review.reason}` : ''} · {date(complaint.review.reviewedAt)}</p>}
-      {complaint.resolution && <p className="mt-4">Resolution: {complaint.resolution.summary}</p>}
+      {complaint.resolution && <section className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5" aria-label="Read-only resolution review"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-emerald-950">Resolution review</h3><span className="text-sm text-emerald-800">Read only · no further approval required</span></div><p className="mt-3 whitespace-pre-wrap text-slate-800">{complaint.resolution.summary}</p><p className="mt-3 text-sm text-slate-600">Resolved {date(complaint.resolution.resolvedAt)}{complaint.resolution.resolvedBy?.name ? ` by ${complaint.resolution.resolvedBy.name}` : ''}</p></section>}
     </article>
     <section className="info-card mt-5 grid gap-4 rounded-2xl p-6"><h2 className="text-lg font-semibold">Actions</h2>
       {complaint.status === 'pending_review' && <div className="flex flex-wrap items-end gap-3"><button className="primary-link" disabled={busy} onClick={() => act(() => api.decide(id, 'approve'), 'Complaint approved.')}>Approve</button><label className="grid gap-1 text-sm">Rejection reason<textarea className="rounded-lg border p-2" minLength="5" maxLength="1000" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} /></label><button className="rounded-lg border border-red-300 px-4 py-2 text-red-700" disabled={busy || rejectReason.trim().length < 5} onClick={() => act(() => api.decide(id, 'reject', rejectReason.trim()), 'Complaint rejected.')}>Reject</button></div>}
       {['pending_review', 'approved', 'assigned', 'in_progress'].includes(complaint.status) && <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">Priority<select className="rounded-lg border p-2 capitalize" value={priority} onChange={(e) => setPriority(e.target.value)}>{priorities.map((value) => <option key={value}>{value}</option>)}</select></label><button className="refresh-button" disabled={busy || priority === complaint.priority} onClick={() => act(() => api.setPriority(id, priority), 'Priority updated.')}>Save priority</button></div>}
-      {(complaint.status === 'approved' || reassigning) && <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">{reassigning ? 'Reassign to technician' : 'Assign technician'}<select className="min-w-64 rounded-lg border p-2" value={technicianId} onChange={(e) => setTechnicianId(e.target.value)}><option value="">Select active technician</option>{technicians.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label>{reassigning && <label className="grid gap-1 text-sm">Reason<textarea className="rounded-lg border p-2" minLength="5" maxLength="1000" value={reason} onChange={(e) => setReason(e.target.value)} /></label>}<button className="primary-link" disabled={busy || !technicianId || (reassigning && reason.trim().length < 5)} onClick={() => act(() => api.assign(id, technicianId, reassigning ? reason.trim() : undefined), reassigning ? 'Technician reassigned.' : 'Technician assigned.')}>{reassigning ? 'Reassign' : 'Assign'}</button></div>}
+      {(complaint.status === 'approved' || reassigning) && <div className="grid gap-3 border-t border-slate-200 pt-4"><h3 className="font-semibold">{reassigning ? 'Reassign technician' : 'Assign technician'}</h3>{reassigning && <p className="text-sm text-slate-600">Currently assigned to {complaint.currentTechnician?.name || 'a technician'}{complaint.currentTechnician?.email ? ` (${complaint.currentTechnician.email})` : ''}. The previous technician loses access when reassignment succeeds.</p>}<div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">{reassigning ? 'New technician' : 'Technician'}<select aria-label={reassigning ? 'New technician' : 'Technician'} className="min-w-64 rounded-lg border p-2" value={technicianId} onChange={(e) => { setTechnicianId(e.target.value); setAssignmentValidation('') }}><option value="">Select active technician</option>{technicians.filter((person) => person.id !== complaint.currentTechnician?.id).map((person) => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label>{reassigning && <label className="grid gap-1 text-sm">Reason for reassignment<textarea aria-label="Reason for reassignment" className="rounded-lg border p-2" minLength="5" maxLength="1000" required value={reason} onChange={(e) => { setReason(e.target.value); setAssignmentValidation('') }} /></label>}<button className="primary-link" disabled={busy || !technicianId || (reassigning && (reason.trim().length < 5 || reason.trim().length > 1000))} onClick={submitAssignment}>{busy ? 'Saving…' : reassigning ? 'Reassign technician' : 'Assign technician'}</button></div><p className="text-sm text-slate-600" aria-live="polite">{assignmentValidation || (!technicianId ? 'Choose an active technician to enable assignment.' : reassigning && reason.trim().length < 5 ? 'Reason must contain at least 5 characters.' : reassigning && reason.trim().length > 1000 ? 'Reason must be no more than 1000 characters.' : '')}</p></div>}
       {busy && <p role="status">Saving…</p>}
     </section>
-    <section className="mt-8"><h2 className="mb-3 text-lg font-semibold">Activity timeline</h2><ol className="grid gap-3">{complaint.activities.map((event, index) => <li className="info-card rounded-xl p-4" key={`${event.type}-${event.timestamp}-${index}`}><p className="font-medium capitalize">{label(event.type)}</p>{event.message && <p className="mt-1">{event.message}</p>}{event.metadata?.technicianId && <p className="mt-1 text-sm">{event.metadata.previousTechnicianId ? `From ${event.metadata.previousTechnicianId} to ` : 'Technician: '}{event.metadata.technicianId}</p>}{event.metadata?.priority && <p className="mt-1 text-sm">Priority: {event.metadata.previousPriority} → {event.metadata.priority}</p>}<time className="mt-2 block text-xs text-slate-500">{date(event.timestamp)}</time></li>)}</ol></section>
+    <ComplaintTimeline activities={complaint.activities} title="Complaint activity and repair history" />
   </AdminShell>
 }
 

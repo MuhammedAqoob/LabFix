@@ -80,6 +80,18 @@ test('admin complaint list validates filters, paginates newest first, and provid
   assert.equal(response.body.complaints[0].student.email, student.email)
   assert.equal(response.body.summary.pendingReview, 2)
   assert.equal(response.body.summary.approvedUnassigned, 1)
+  const assignedComplaint = await Complaint.create(baseComplaint(student._id, {
+    title: 'Assigned complaint with technician details', status: 'assigned', currentTechnicianId: technician._id,
+    activities: [
+      { type: 'submission', actorId: student._id },
+      { type: 'assignment', actorId: admin._id, timestamp: new Date('2026-01-02T10:00:00Z'), metadata: { technicianId: technician._id } },
+    ],
+  }))
+  const assigned = await adminRead('/api/v1/admin/complaints?status=assigned', auth)
+  assert.equal(assigned.body.complaints[0].currentTechnician.name, technician.name)
+  assert.equal(assigned.body.complaints[0].currentTechnician.email, technician.email)
+  const assignedDetail = await adminRead(`/api/v1/admin/complaints/${assignedComplaint.id}`, auth)
+  assert.equal(new Date(assignedDetail.body.complaint.currentTechnician.assignedAt).toISOString(), '2026-01-02T10:00:00.000Z')
   for (const query of ['status=invalid', 'category=invalid', 'priority=urgent', 'pageSize=99', 'extra=1']) {
     assert.equal((await adminRead(`/api/v1/admin/complaints?${query}`, auth)).status, 400, query)
   }
@@ -102,6 +114,23 @@ test('admin can inspect safe complaint details and review a pending complaint on
   assert.equal(stored.activities.at(-1).type, 'approval')
   assert.equal(String(stored.activities.at(-1).actorId), String(admin._id))
   assert.equal((await write('post', `/api/v1/admin/complaints/${complaint.id}/decision`, auth, { decision: 'reject', reason: 'Not now.' })).status, 409)
+})
+
+test('activity serializers batch safe actor lookup and handle deleted actors', async () => {
+  const deletedActor = await createUser('deleted-history-actor@example.test', 'technician')
+  const complaint = await Complaint.create(baseComplaint(student._id, {
+    activities: [
+      { type: 'submission', actorId: student._id, message: 'Complaint submitted.' },
+      { type: 'work_started', actorId: deletedActor._id, message: 'Technician started work.' },
+    ],
+  }))
+  await fixture.User.findByIdAndDelete(deletedActor._id)
+  const response = await adminRead(`/api/v1/admin/complaints/${complaint.id}`, await authFor(admin))
+  assert.equal(response.status, 200)
+  assert.equal(response.body.complaint.activities[0].actor.name, student.name)
+  assert.equal(response.body.complaint.activities[1].actor, null)
+  assert.equal(response.body.complaint.activities[1].actorId, String(deletedActor._id))
+  assert.equal(JSON.stringify(response.body.complaint.activities).includes('passwordHash'), false)
 })
 
 test('rejections require a bounded reason and concurrent decisions have one winner', async () => {
@@ -146,8 +175,11 @@ test('assignment requires approved status and an active technician; reassignment
   const event = reassigned.body.complaint.activities.at(-1)
   assert.equal(event.type, 'reassignment')
   assert.equal(event.message, 'Schedule changed.')
+  assert.equal(event.actor.name, admin.name)
+  assert.equal(event.metadata.previousTechnician.name, technician.name)
+  assert.equal(event.metadata.technician.name, otherTechnician.name)
   assert.equal(event.metadata.previousTechnicianId, String(technician._id))
-  assert.equal(event.metadata.technicianId, String(otherTechnician._id))
+  assert.ok(assigned.body.complaint.currentTechnician.assignedAt)
   assert.equal(String((await Complaint.findById(approved.id)).activities[1].metadata.technicianId), String(technician._id))
   assert.equal((await write('put', `/api/v1/admin/complaints/${approved.id}/assignment`, auth, { technicianId: String(technician._id) })).status, 400)
 

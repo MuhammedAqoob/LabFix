@@ -34,7 +34,7 @@ export async function listComplaints(request, response, next) {
 
 export async function viewComplaint(request, response, next) {
   try {
-    return response.json({ complaint: getStudentComplaint({ complaint: request.complaint }) })
+    return response.json({ complaint: await getStudentComplaint({ complaint: request.complaint }) })
   } catch (error) {
     return handleError(error, response, next)
   }

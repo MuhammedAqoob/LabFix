@@ -4,8 +4,9 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './auth/ProtectedRoute.jsx'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { AccountPage, LoginPage, RegisterPage } from './pages/AuthPages.jsx'
-import { NewStudentComplaintPage, StudentComplaintDetailPage, StudentDashboardPage } from './pages/StudentComplaintPages.jsx'
+import { NewStudentComplaintPage, StudentComplaintDetailPage, StudentComplaintListPage, StudentDashboardPage } from './pages/StudentComplaintPages.jsx'
 import { AdminComplaintDetailPage, AdminComplaintQueuePage, AdminDashboardPage, AdminTechniciansPage, AdminUsersPage } from './pages/AdminPages.jsx'
+import { TechnicianAssignedWorkPage, TechnicianComplaintPage, TechnicianDashboardPage } from './pages/TechnicianPages.jsx'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1'
 
@@ -37,7 +38,7 @@ function LandingPage() {
           </a>
           <div className="flex items-center gap-4">
             {status === 'authenticated'
-              ? <><Link to={user.role === 'student' ? '/student' : user.role === 'admin' ? '/admin' : '/account'}>{user.role === 'student' ? 'My complaints' : user.role === 'admin' ? 'Admin dashboard' : 'My account'}</Link><Link to="/account">My account</Link></>
+              ? <><Link to={user.role === 'student' ? '/student' : user.role === 'admin' ? '/admin' : user.role === 'technician' ? '/technician' : '/account'}>{user.role === 'student' ? 'My complaints' : user.role === 'admin' ? 'Admin dashboard' : user.role === 'technician' ? 'Assigned work' : 'My account'}</Link><Link to="/account">My account</Link></>
               : <><Link to="/login">Sign in</Link><Link to="/register">Create student account</Link></>}
             <span className="stage-label">FOUNDATION</span>
           </div>
@@ -95,6 +96,7 @@ export default function App() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
       <Route path="/student" element={<ProtectedRoute roles={['student']}><StudentDashboardPage /></ProtectedRoute>} />
+      <Route path="/student/complaints" element={<ProtectedRoute roles={['student']}><StudentComplaintListPage /></ProtectedRoute>} />
       <Route path="/student/complaints/new" element={<ProtectedRoute roles={['student']}><NewStudentComplaintPage /></ProtectedRoute>} />
       <Route path="/student/complaints/:id" element={<ProtectedRoute roles={['student']}><StudentComplaintDetailPage /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute roles={['admin']}><AdminDashboardPage /></ProtectedRoute>} />
@@ -102,6 +104,9 @@ export default function App() {
       <Route path="/admin/complaints/:id" element={<ProtectedRoute roles={['admin']}><AdminComplaintDetailPage /></ProtectedRoute>} />
       <Route path="/admin/users" element={<ProtectedRoute roles={['admin']}><AdminUsersPage /></ProtectedRoute>} />
       <Route path="/admin/technicians" element={<ProtectedRoute roles={['admin']}><AdminTechniciansPage /></ProtectedRoute>} />
+      <Route path="/technician" element={<ProtectedRoute roles={['technician']}><TechnicianAssignedWorkPage /></ProtectedRoute>} />
+      <Route path="/technician/dashboard" element={<ProtectedRoute roles={['technician']}><TechnicianDashboardPage /></ProtectedRoute>} />
+      <Route path="/technician/complaints/:id" element={<ProtectedRoute roles={['technician']}><TechnicianComplaintPage /></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

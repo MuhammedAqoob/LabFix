@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { createComplaintsApi } from '../services/complaints-api.js'
+import { AppShell } from '../components/layout/AppShell.jsx'
+import { ComplaintStatus, ComplaintProgress, complaintStatusLabel } from '../components/complaints/ComplaintStatus.jsx'
+import { ComplaintTimeline } from '../components/complaints/ComplaintTimeline.jsx'
+import { EmptyState, LoadingState } from '../components/ui/Feedback.jsx'
 
 const categories = [
   ['hardware', 'Hardware'],
@@ -13,7 +17,7 @@ const categories = [
 ]
 const studentDashboardStatuses = ['pending_review', 'approved', 'rejected', 'assigned', 'in_progress', 'resolved', 'reopen_requested', 'cancelled']
 
-const statusLabel = (status) => status.replaceAll('_', ' ')
+const statusLabel = complaintStatusLabel
 const formatDate = (date) => new Date(date).toLocaleString()
 
 function useStudentComplaintsApi() {
@@ -22,22 +26,7 @@ function useStudentComplaintsApi() {
 }
 
 function PageShell({ title, children }) {
-  return (
-    <main className="min-h-screen px-5 py-8 sm:px-8">
-      <div className="mx-auto max-w-5xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <Link className="brand" to="/">Lab<span className="brand-accent">Fix</span></Link>
-          <nav className="flex gap-4 text-sm"><Link to="/student">Dashboard</Link><Link to="/account">My account</Link></nav>
-        </header>
-        <h1 className="mb-6 text-3xl font-semibold">{title}</h1>
-        {children}
-      </div>
-    </main>
-  )
-}
-
-function StatusBadge({ status }) {
-  return <span className="rounded-full bg-slate-100 px-3 py-1 text-sm capitalize text-slate-700">{statusLabel(status)}</span>
+  return <AppShell title={title}>{children}</AppShell>
 }
 
 function ComplaintFieldsForm({ initial = {}, onSubmit, submitLabel, busy }) {
@@ -97,7 +86,7 @@ function ComplaintCard({ complaint }) {
     <Link className="info-card block rounded-xl p-5 transition hover:shadow-md" to={`/student/complaints/${complaint.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h3 className="font-semibold">{complaint.title}</h3>
-        <StatusBadge status={complaint.status} />
+        <ComplaintStatus status={complaint.status} />
       </div>
       <p className="mt-2 text-sm text-slate-600">{complaint.category.replaceAll('_', ' ')} · {complaint.location.building}, {complaint.location.roomOrLab}</p>
       <p className="mt-2 text-xs text-slate-500">Submitted {formatDate(complaint.createdAt)}</p>
@@ -135,25 +124,49 @@ export function StudentDashboardPage() {
   }, [])
 
   return (
-    <PageShell title="My complaints">
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Link className="primary-link" to="/student/complaints/new">Submit a complaint</Link>
-        <button className="refresh-button" type="button" onClick={() => setReload((value) => value + 1)}>Refresh</button>
-      </div>
-      {loading && <p role="status">Loading your complaints…</p>}
+    <PageShell title="Student dashboard">
+      <div className="mb-6 flex flex-wrap items-center gap-3"><Link className="primary-link" to="/student/complaints/new">Submit a complaint</Link><Link className="refresh-button" to="/student/complaints">View all complaints</Link><button className="refresh-button" type="button" onClick={() => setReload((value) => value + 1)}>Refresh</button></div>
+      {loading && <LoadingState>Loading your complaints…</LoadingState>}
       {!loading && error && <div className="rounded-xl bg-red-50 p-4 text-red-800" role="alert">{error} <button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
       {!loading && !error && result && <>
-        <section className="mb-6 grid gap-3 sm:grid-cols-4" aria-label="Your complaint summary">
-          <div className="info-card rounded-xl p-4"><strong>{result.summary.total}</strong><p>Total complaints</p></div>
-          {studentDashboardStatuses.map((status) => <div className="info-card rounded-xl p-4" key={status}><strong>{result.summary.byStatus[status] || 0}</strong><p className="capitalize">{statusLabel(status)}</p></div>)}
+        <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Your complaint summary">
+          {[['Total complaints', result.summary.total], ['Pending review', result.summary.byStatus.pending_review || 0], ['In progress', result.summary.byStatus.in_progress || 0], ['Resolved', result.summary.byStatus.resolved || 0]].map(([label, count]) => <div className="info-card rounded-xl p-4" key={label}><strong className="text-2xl">{count}</strong><p>{label}</p></div>)}
         </section>
+        <h2 className="mb-3 text-lg font-semibold">Recent complaints</h2>
         {result.complaints.length === 0
-          ? <section className="info-card rounded-xl p-6"><h2 className="font-semibold">No complaints yet</h2><p className="mt-2 text-slate-600">Submit an issue to start tracking its progress.</p></section>
+          ? <EmptyState title="No complaints yet">Submit an issue to start tracking its progress.</EmptyState>
           : <section className="grid gap-3" aria-label="Recent complaints">{result.complaints.map((complaint) => <ComplaintCard key={complaint.id} complaint={complaint} />)}</section>}
-        {result.pagination.total > result.complaints.length && <p className="mt-4 text-sm text-slate-600">Showing your {result.complaints.length} most recent complaints.</p>}
+        {result.pagination.total > result.complaints.length && <p className="mt-4 text-sm text-slate-600">Showing {result.complaints.length} recent complaints.</p>}
       </>}
     </PageShell>
   )
+}
+
+export function StudentComplaintListPage() {
+  const api = useStudentComplaintsApi()
+  const [filters, setFilters] = useState({ status: '', category: '' })
+  const [page, setPage] = useState(1)
+  const [reload, setReload] = useState(0)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    setResult(null); setError('')
+    api.list({ ...filters, page, pageSize: 10 }).then((value) => { if (active) setResult(value) }).catch((e) => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [api, filters, page, reload])
+  const change = (key, value) => { setPage(1); setFilters((current) => ({ ...current, [key]: value })) }
+  return <PageShell title="My complaints">
+    <div className="mb-5 flex flex-wrap items-end gap-3">
+      <label className="grid gap-1 text-sm">Status<select className="rounded-lg border p-2 capitalize" value={filters.status} onChange={(e) => change('status', e.target.value)}><option value="">All statuses</option>{studentDashboardStatuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label>
+      <label className="grid gap-1 text-sm">Category<select className="rounded-lg border p-2 capitalize" value={filters.category} onChange={(e) => change('category', e.target.value)}><option value="">All categories</option>{categories.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+      <button className="refresh-button" type="button" onClick={() => setReload((value) => value + 1)} disabled={!result}>Refresh</button>
+    </div>
+    {error && <div className="mb-4 rounded-xl bg-red-50 p-4 text-red-800" role="alert">{error} <button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
+    {!result && !error && <LoadingState>Loading your complaints…</LoadingState>}
+    {result && !result.complaints.length && <EmptyState title="No complaints found">Try another filter or submit a complaint to start tracking an issue.</EmptyState>}
+    {result?.complaints.length > 0 && <><section className="grid gap-3" aria-label="Complaint history">{result.complaints.map((complaint) => <ComplaintCard key={complaint.id} complaint={complaint} />)}</section><div className="mt-5 flex flex-wrap items-center gap-3"><button className="refresh-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {Math.max(1, result.pagination.pages)} · {result.pagination.total} complaints</span><button className="refresh-button" disabled={page >= result.pagination.pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></>}
+  </PageShell>
 }
 
 export function NewStudentComplaintPage() {
@@ -193,8 +206,8 @@ export function StudentComplaintDetailPage() {
   const [cancelReason, setCancelReason] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true)
     setError('')
     try {
       const result = await api.get(id)
@@ -202,11 +215,24 @@ export function StudentComplaintDetailPage() {
     } catch (requestError) {
       setError(requestError.message)
     } finally {
-      setLoading(false)
+      if (!quiet) setLoading(false)
     }
   }, [api, id])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    if (!complaint || complaint.status === 'resolved') return undefined
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') void load({ quiet: true })
+    }
+    const timer = window.setInterval(refreshIfVisible, 10_000)
+    window.addEventListener('focus', refreshIfVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshIfVisible)
+    }
+  }, [complaint?.status, load])
 
   async function saveEdit(details) {
     setBusy(true)
@@ -235,11 +261,12 @@ export function StudentComplaintDetailPage() {
     }
   }
 
-  if (loading) return <PageShell title="Complaint details"><p role="status">Loading complaint…</p></PageShell>
+  if (loading) return <PageShell title="Complaint details"><LoadingState>Loading complaint…</LoadingState></PageShell>
   if (error && !complaint) return <PageShell title="Complaint details"><p className="text-red-700" role="alert">{error}</p><button className="primary-link mt-4" type="button" onClick={load}>Retry</button></PageShell>
   if (!complaint) return <PageShell title="Complaint details"><p>Complaint not found.</p></PageShell>
 
   return <PageShell title="Complaint details">
+    <Link className="refresh-button mb-4 inline-flex" to="/student/complaints">← Back to My complaints</Link>
     {error && <p className="mb-4 text-red-700" role="alert">{error}</p>}
     {editing
       ? <>
@@ -247,8 +274,10 @@ export function StudentComplaintDetailPage() {
         <ComplaintFieldsForm initial={complaint} onSubmit={saveEdit} submitLabel="Save changes" busy={busy} />
       </>
       : <>
+        <button className="refresh-button mb-4 inline-flex w-auto px-3" type="button" onClick={load} disabled={busy}>Refresh complaint</button>
         <article className="info-card rounded-2xl p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><StatusBadge status={complaint.status} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">{complaint.title}</h2><ComplaintStatus status={complaint.status} /></div>
+          <ComplaintProgress status={complaint.status} />
           <p className="mt-4 whitespace-pre-wrap">{complaint.description}</p>
           <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
             <div><dt className="font-medium">Category</dt><dd>{complaint.category.replaceAll('_', ' ')}</dd></div>
@@ -256,7 +285,7 @@ export function StudentComplaintDetailPage() {
             <div><dt className="font-medium">Submitted</dt><dd>{formatDate(complaint.createdAt)}</dd></div>
           </dl>
           {complaint.review?.reason && <p className="mt-5 rounded-lg bg-amber-50 p-3">Review note: {complaint.review.reason}</p>}
-          {complaint.resolution && <section className="mt-5 rounded-lg bg-emerald-50 p-4"><h3 className="font-semibold">Resolution</h3><p className="mt-1">{complaint.resolution.summary}</p></section>}
+          {complaint.resolution && <section className="mt-5 rounded-lg bg-emerald-50 p-4"><h3 className="font-semibold">Resolution</h3><p className="mt-1 whitespace-pre-wrap">{complaint.resolution.summary}</p><p className="mt-2 text-sm text-emerald-900">Resolved {formatDate(complaint.resolution.resolvedAt)}{complaint.resolution.resolvedBy?.name ? ` by ${complaint.resolution.resolvedBy.name}` : ''}</p></section>}
           {complaint.status === 'pending_review' && <div className="mt-6 flex flex-wrap gap-3">
             <button className="primary-link" type="button" onClick={() => setEditing(true)}>Edit complaint</button>
             <div className="flex flex-wrap items-center gap-2">
@@ -266,17 +295,7 @@ export function StudentComplaintDetailPage() {
             </div>
           </div>}
         </article>
-        <section className="mt-8">
-          <h2 className="mb-3 text-lg font-semibold">Activity</h2>
-          <ol className="grid gap-3">
-            {complaint.activities.map((activity, index) => <li className="info-card rounded-xl p-4" key={`${activity.type}-${activity.timestamp}-${index}`}>
-              <p className="font-medium capitalize">{activity.type.replaceAll('_', ' ')}</p>
-              {activity.message && <p className="mt-1 text-slate-700">{activity.message}</p>}
-              <time className="mt-2 block text-xs text-slate-500" dateTime={activity.timestamp}>{formatDate(activity.timestamp)}</time>
-            </li>)}
-          </ol>
-        </section>
+        <ComplaintTimeline activities={complaint.activities} title="Complaint activity" />
       </>}
-    <button className="mt-6 text-sm underline" type="button" onClick={() => navigate('/student')}>Back to dashboard</button>
   </PageShell>
 }

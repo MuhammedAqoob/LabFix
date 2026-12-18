@@ -3,6 +3,7 @@ import { Complaint } from '../models/complaint.js'
 import { User } from '../models/user.js'
 import { canChangeComplaintPriority, decideComplaintTransition, ComplaintWorkflowError } from './complaint-workflow.js'
 import { hashPassword } from '../security/passwords.js'
+import { latestAssignmentAt, loadActivityPeople, presentActivity } from './complaint-activity-view.js'
 
 export class AdminServiceError extends Error {
   constructor(status, code, message) {
@@ -17,7 +18,7 @@ const raise = (status, code, message) => { throw new AdminServiceError(status, c
 const idOf = (value) => String(value?._id ?? value)
 const accountView = (user) => ({ id: idOf(user), name: user.name, email: user.email, role: user.role, isActive: user.isActive === true })
 
-function complaintView(complaint, { summary = false } = {}) {
+function complaintView(complaint, { summary = false, people = new Map() } = {}) {
   const student = complaint.studentId?.name ? complaint.studentId : null
   const technician = complaint.currentTechnicianId?.name ? complaint.currentTechnicianId : null
   return {
@@ -31,21 +32,18 @@ function complaintView(complaint, { summary = false } = {}) {
     createdAt: complaint.createdAt,
     updatedAt: complaint.updatedAt,
     student: student ? { id: idOf(student), name: student.name, email: student.email } : { id: idOf(complaint.studentId) },
-    currentTechnician: technician ? accountView(technician) : null,
+    currentTechnician: technician ? { ...accountView(technician), assignedAt: latestAssignmentAt(complaint) } : null,
     ...(summary ? {} : {
       review: complaint.review ? { decision: complaint.review.decision, actorId: idOf(complaint.review.actorId), reason: complaint.review.reason, reviewedAt: complaint.review.reviewedAt } : null,
-      resolution: complaint.resolution ? { summary: complaint.resolution.summary, actorId: idOf(complaint.resolution.actorId), resolvedAt: complaint.resolution.resolvedAt } : null,
-      activities: (complaint.activities || []).map((event) => ({
-        type: event.type, actorId: idOf(event.actorId), timestamp: event.timestamp,
-        ...(event.message ? { message: event.message } : {}),
-        ...(event.metadata ? { metadata: {
-          ...(event.metadata.technicianId ? { technicianId: idOf(event.metadata.technicianId) } : {}),
-          ...(event.metadata.previousTechnicianId ? { previousTechnicianId: idOf(event.metadata.previousTechnicianId) } : {}),
-          ...(event.metadata.priority ? { priority: event.metadata.priority } : {}),
-          ...(event.metadata.previousPriority ? { previousPriority: event.metadata.previousPriority } : {}),
-          ...(event.metadata.changedFields?.length ? { changedFields: event.metadata.changedFields } : {}),
-        } } : {}),
-      })),
+      resolution: complaint.resolution ? {
+        summary: complaint.resolution.summary,
+        actorId: idOf(complaint.resolution.actorId),
+        resolvedAt: complaint.resolution.resolvedAt,
+        resolvedBy: people.get(idOf(complaint.resolution.actorId))
+          ? { ...people.get(idOf(complaint.resolution.actorId)), role: people.get(idOf(complaint.resolution.actorId)).role === 'user' ? 'student' : people.get(idOf(complaint.resolution.actorId)).role }
+          : null,
+      } : null,
+      activities: (complaint.activities || []).map((event) => presentActivity(event, people, { includeEmail: true, includeIds: true })),
     }),
   }
 }
@@ -67,7 +65,8 @@ export async function listAdminComplaints(filters) {
 export async function getAdminComplaint(id) {
   const complaint = await Complaint.findById(id).select('+__v').populate({ path: 'studentId', select: 'name email' }).populate({ path: 'currentTechnicianId', select: 'name email role isActive' }).lean()
   if (!complaint) raise(404, 'complaint_not_found', 'Complaint not found')
-  return complaintView(complaint)
+  const people = await loadActivityPeople([complaint])
+  return complaintView(complaint, { people })
 }
 
 async function versionedUpdate(complaint, states, update) {

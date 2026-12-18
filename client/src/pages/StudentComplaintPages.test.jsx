@@ -134,4 +134,25 @@ describe('student complaint pages', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit complaint' })).toBeNull())
     expect(screen.queryByRole('button', { name: 'Cancel complaint' })).toBeNull()
   })
+
+  it('shows a technician resolution and human-readable repair history to the student', async () => {
+    const resolved = {
+      ...complaint,
+      status: 'resolved',
+      resolution: { summary: 'Replaced the cable and verified the projector output.', resolvedAt: '2026-12-17T12:00:00Z', resolvedBy: { name: 'Tech Taylor', role: 'technician' } },
+      activities: [
+        { type: 'work_started', actor: { name: 'Tech Taylor', role: 'technician' }, timestamp: '2026-12-17T11:00:00Z' },
+        { type: 'repair_note_added', actor: { name: 'Tech Taylor', role: 'technician' }, timestamp: '2026-12-17T11:30:00Z', message: 'Reseated the display cable.' },
+        { type: 'resolution', actor: { name: 'Tech Taylor', role: 'technician' }, timestamp: '2026-12-17T12:00:00Z', message: 'Replaced the cable and verified the projector output.' },
+      ],
+    }
+    vi.stubGlobal('fetch', makeFetch({ complaintResult: resolved }))
+    render(testApp('/student/complaints/complaint-1'))
+    expect((await screen.findAllByText('Replaced the cable and verified the projector output.')).length).toBeGreaterThan(0)
+    expect(screen.getByText(/by Tech Taylor/)).toBeTruthy()
+    expect(screen.getByText('Repair update')).toBeTruthy()
+    expect(screen.getByText('Reseated the display cable.')).toBeTruthy()
+    expect(screen.queryByText('repair_note_added')).toBeNull()
+    expect(screen.queryByText('technician-id')).toBeNull()
+  })
 })

@@ -22,5 +22,12 @@ mongod*.exe
 # Logs and temporary files
 *.log
 npm-debug.log*
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+tmp/
+temp/
 .DS_Store
 Thumbs.db

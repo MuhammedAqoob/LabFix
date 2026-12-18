@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider.jsx'
+import { AppShell } from '../components/layout/AppShell.jsx'
 
 function AuthLayout({ title, children }) {
   return (
@@ -22,7 +23,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const homeFor = (role) => role === 'student' ? '/student' : role === 'admin' ? '/admin' : '/account'
+  const homeFor = (role) => role === 'student' ? '/student' : role === 'admin' ? '/admin' : role === 'technician' ? '/technician' : '/account'
   if (status === 'authenticated') return <Navigate to={homeFor(user.role)} replace />
 
   async function submit(event) {
@@ -64,7 +65,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : user.role === 'admin' ? '/admin' : '/account'} replace />
+  if (status === 'authenticated') return <Navigate to={user.role === 'student' ? '/student' : user.role === 'admin' ? '/admin' : user.role === 'technician' ? '/technician' : '/account'} replace />
 
   async function submit(event) {
     event.preventDefault()
@@ -101,26 +102,23 @@ export function RegisterPage() {
 }
 
 export function AccountPage() {
-  const { user, logout } = useAuth()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function signOut() {
-    setBusy(true)
-    setError('')
-    try { await logout() } catch (requestError) { setError(requestError.message) } finally { setBusy(false) }
-  }
+  const { user } = useAuth()
 
   return (
-    <AuthLayout title="Your LabFix account">
-      <dl className="mt-5 grid gap-3 text-slate-700">
-        <div><dt className="font-medium">Name</dt><dd>{user.name}</dd></div>
-        <div><dt className="font-medium">Email</dt><dd>{user.email}</dd></div>
-        <div><dt className="font-medium">Role</dt><dd>{user.role}</dd></div>
-      </dl>
-      {user.role === 'student' && <Link className="primary-link mt-6 justify-center" to="/student">View my complaints</Link>}
-      <button className="primary-link mt-6 justify-center" type="button" onClick={signOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
-      {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
-    </AuthLayout>
+    <AppShell title="Your LabFix account">
+      <section className="info-card mt-5 rounded-2xl p-6">
+        <h2 className="mb-4 text-lg font-semibold">Account details</h2>
+        <dl className="grid min-w-0 gap-5 text-slate-700 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="min-w-0"><dt className="text-sm font-medium text-slate-500">Name</dt><dd className="mt-1 break-words">{user.name}</dd></div>
+          <div className="min-w-0"><dt className="text-sm font-medium text-slate-500">Email</dt><dd className="mt-1 break-all">{user.email}</dd></div>
+          <div className="min-w-0"><dt className="text-sm font-medium text-slate-500">Role</dt><dd className="mt-1 capitalize">{user.role}</dd></div>
+        </dl>
+      </section>
+      <nav className="mt-6 flex flex-wrap gap-3" aria-label="Account actions">
+        {user.role === 'student' && <Link className="primary-link inline-flex items-center justify-center" to="/student/complaints">View my complaints</Link>}
+        {user.role === 'technician' && <Link className="primary-link inline-flex items-center justify-center" to="/technician">View assigned work</Link>}
+        {user.role === 'admin' && <Link className="primary-link inline-flex items-center justify-center" to="/admin">Admin dashboard</Link>}
+      </nav>
+    </AppShell>
   )
 }

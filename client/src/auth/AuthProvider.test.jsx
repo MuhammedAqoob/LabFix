@@ -105,7 +105,8 @@ describe('authentication frontend', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     render(testApp('/account'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Your LabFix account' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
     expect(await screen.findByRole('heading', { name: 'Sign in to LabFix' })).toBeTruthy()
     const logoutCall = fetchMock.mock.calls.find(([url]) => url.endsWith('/auth/logout'))

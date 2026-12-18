@@ -1,5 +1,6 @@
 import { Complaint } from '../models/complaint.js'
 import { decideComplaintTransition, ComplaintWorkflowError } from './complaint-workflow.js'
+import { loadActivityPeople, presentActivity } from './complaint-activity-view.js'
 
 export class ComplaintServiceError extends Error {
   constructor(status, code, message) {
@@ -20,15 +21,7 @@ function workflowError(error) {
   throw new ComplaintServiceError(status, error.code, error.message)
 }
 
-function safeActivity(activity) {
-  return {
-    type: activity.type,
-    timestamp: activity.timestamp,
-    ...(activity.message ? { message: activity.message } : {}),
-  }
-}
-
-export function toStudentComplaint(complaint, { includeActivities = false } = {}) {
+export function toStudentComplaint(complaint, { includeActivities = false, people = new Map() } = {}) {
   const result = {
     id: String(complaint._id),
     title: complaint.title,
@@ -50,10 +43,14 @@ export function toStudentComplaint(complaint, { includeActivities = false } = {}
       resolution: {
         summary: complaint.resolution.summary,
         resolvedAt: complaint.resolution.resolvedAt,
+        resolvedBy: (() => {
+          const person = people.get(String(complaint.resolution.actorId?._id ?? complaint.resolution.actorId))
+          return person ? { name: person.name, role: person.role === 'user' ? 'student' : person.role } : null
+        })(),
       },
     } : {}),
   }
-  if (includeActivities) result.activities = (complaint.activities || []).map(safeActivity)
+  if (includeActivities) result.activities = (complaint.activities || []).map((activity) => presentActivity(activity, people))
   return result
 }
 
@@ -76,13 +73,14 @@ export async function createStudentComplaint({ actor, details }) {
       message: 'Complaint submitted for review.',
     }],
   })
-  return toStudentComplaint(complaint, { includeActivities: true })
+  const people = await loadActivityPeople([complaint])
+  return toStudentComplaint(complaint, { includeActivities: true, people })
 }
 
 export async function listStudentComplaints({ studentId, filters }) {
   const query = { studentId, ...(filters.status ? { status: filters.status } : {}), ...(filters.category ? { category: filters.category } : {}) }
   const skip = (filters.page - 1) * filters.pageSize
-  const [complaints, total, grouped] = await Promise.all([
+  const [complaints, total, filteredTotal, grouped] = await Promise.all([
     Complaint.find(query)
       .select('title description category location priority status createdAt updatedAt')
       .sort({ createdAt: -1, _id: -1 })
@@ -90,6 +88,7 @@ export async function listStudentComplaints({ studentId, filters }) {
       .limit(filters.pageSize)
       .lean(),
     Complaint.countDocuments({ studentId }),
+    Complaint.countDocuments(query),
     Complaint.aggregate([
       { $match: { studentId } },
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -99,13 +98,14 @@ export async function listStudentComplaints({ studentId, filters }) {
   const complaintsForStudent = complaints.map((complaint) => toStudentComplaint(complaint))
   return {
     complaints: complaintsForStudent,
-    pagination: { page: filters.page, pageSize: filters.pageSize, total, pages: Math.ceil(total / filters.pageSize) },
+    pagination: { page: filters.page, pageSize: filters.pageSize, total: filteredTotal, pages: Math.ceil(filteredTotal / filters.pageSize) },
     summary: { total, byStatus },
   }
 }
 
-export function getStudentComplaint({ complaint }) {
-  return toStudentComplaint(complaint, { includeActivities: true })
+export async function getStudentComplaint({ complaint }) {
+  const people = await loadActivityPeople([complaint])
+  return toStudentComplaint(complaint, { includeActivities: true, people })
 }
 
 export async function editStudentComplaint({ complaint, studentId, actor, details }) {
@@ -142,7 +142,10 @@ export async function editStudentComplaint({ complaint, studentId, actor, detail
     },
     { returnDocument: 'after', runValidators: true },
   )
-  if (updated) return toStudentComplaint(updated, { includeActivities: true })
+  if (updated) {
+    const people = await loadActivityPeople([updated])
+    return toStudentComplaint(updated, { includeActivities: true, people })
+  }
 
   const stillOwned = await Complaint.exists({ _id: complaint._id, studentId })
   if (!stillOwned) serviceError(404, 'complaint_not_found', 'Complaint not found')
@@ -171,7 +174,10 @@ export async function cancelStudentComplaint({ complaint, studentId, actor, reas
     },
     { returnDocument: 'after', runValidators: true },
   )
-  if (updated) return toStudentComplaint(updated, { includeActivities: true })
+  if (updated) {
+    const people = await loadActivityPeople([updated])
+    return toStudentComplaint(updated, { includeActivities: true, people })
+  }
 
   const stillOwned = await Complaint.exists({ _id: complaint._id, studentId })
   if (!stillOwned) serviceError(404, 'complaint_not_found', 'Complaint not found')
