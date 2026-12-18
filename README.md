@@ -107,9 +107,21 @@ For deeper source-level request and security analysis, see [Current request and 
 
 These overview images complement the Mermaid diagrams below. The Mermaid definitions remain the editable, source-level descriptions of the application flows.
 
+#### Cross-site request forgery protection
+
+This diagram shows how Origin validation and signed CSRF token checks work together to block forged state-changing requests before they reach the application.
+
 ![Defense in depth for cross-site request forgery protection](docs/screenshorts/labfix_architecture4.png)
 
+#### Role-based authorization
+
+After authentication, the backend checks the account's role against the requested operation and denies actions that role cannot perform.
+
 ![Role-based authorization after authentication](docs/screenshorts/labfix_architecture6.png)
+
+#### Complaint ownership checks
+
+The diagram contrasts a student's access to their own complaint with a request for another student's complaint, which the backend rejects.
 
 ![Backend enforcement of complaint ownership](docs/screenshorts/labfix_architecture7.png)
 
@@ -261,6 +273,10 @@ stateDiagram-v2
 ```
 
 These transitions follow the `decideComplaintTransition` workflow. Reopening clears the current technician and preserves existing complaint history. Approval returns it to the `approved` queue; a separate assignment selects the next active technician. Rejection returns it to `resolved` without restoring the former assignment. Priority changes are an admin operation in supported active states and do not change the lifecycle status.
+
+#### Complaint lifecycle and role actions
+
+This visual overview maps the main complaint states to student, admin, and technician actions, including admin review before a reopened complaint can be assigned again.
 
 ![Complaint lifecycle states and permitted role actions](docs/screenshorts/labfix_architecture12.png)
 
