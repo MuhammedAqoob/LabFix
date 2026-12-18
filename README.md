@@ -103,6 +103,16 @@ The browser never connects directly to MongoDB. It sends the HttpOnly authentica
 
 For deeper source-level request and security analysis, see [Current request and security flows](docs/architecture/current-system-request-and-security-flows.md) and [Login rate-limit notes](docs/security/login-rate-limits.md).
 
+### Supplementary architecture illustrations
+
+These overview images complement the Mermaid diagrams below. The Mermaid definitions remain the editable, source-level descriptions of the application flows.
+
+![Defense in depth for cross-site request forgery protection](docs/screenshorts/labfix_architecture4.png)
+
+![Role-based authorization after authentication](docs/screenshorts/labfix_architecture6.png)
+
+![Backend enforcement of complaint ownership](docs/screenshorts/labfix_architecture7.png)
+
 ## Architecture diagrams
 
 ### A. High-level system architecture
@@ -252,6 +262,8 @@ stateDiagram-v2
 
 These transitions follow the `decideComplaintTransition` workflow. Reopening clears the current technician and preserves existing complaint history. Approval returns it to the `approved` queue; a separate assignment selects the next active technician. Rejection returns it to `resolved` without restoring the former assignment. Priority changes are an admin operation in supported active states and do not change the lifecycle status.
 
+![Complaint lifecycle states and permitted role actions](docs/screenshorts/labfix_architecture12.png)
+
 ### E. End-to-end complaint sequence
 
 ```mermaid
@@ -271,14 +283,14 @@ sequenceDiagram
 
   Admin->>UI: Review pending complaint
   UI->>API: POST /api/v1/admin/complaints/:id/decision (approve)
-  API->>DB: Set approved; append admin activity
+  API->>DB: Mark approved and record admin activity
   Admin->>UI: Select active technician
   UI->>API: PUT /api/v1/admin/complaints/:id/assignment
-  API->>DB: Set assigned technician; append assignment event
+  API->>DB: Set assigned technician and record assignment event
 
   Technician1->>UI: Open assigned work
   UI->>API: POST /api/v1/technician/complaints/:id/start
-  API->>DB: Set in_progress; append work_started
+  API->>DB: Set in_progress and record work_started
   Technician1->>UI: Add repair note
   UI->>API: POST /api/v1/technician/complaints/:id/notes
   API->>DB: Append repair_note_added
@@ -295,10 +307,10 @@ sequenceDiagram
   API->>DB: Atomically set reopen_requested, clear assignee, append explanation
   Admin->>UI: Review reopening request
   UI->>API: POST /api/v1/admin/complaints/:id/decision (approve_reopen)
-  API->>DB: Set approved/unassigned; append reopen_approved
+  API->>DB: Set approved without an assignee and record reopen_approved
   Admin->>UI: Assign a new active technician
   UI->>API: PUT /api/v1/admin/complaints/:id/assignment
-  API->>DB: Set new currentTechnicianId; append assignment event
+  API->>DB: Set the new currentTechnicianId and record assignment event
   Technician2->>UI: Read reopening explanation and repair history
   Technician2->>UI: Start work, add notes, and resolve again
   UI->>API: POST /api/v1/technician/complaints/:id/start
