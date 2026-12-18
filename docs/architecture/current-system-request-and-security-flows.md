@@ -288,7 +288,7 @@ sequenceDiagram
   B->>G: POST explanation + JWT cookie + Origin + CSRF cookie/header
   G->>G: CORS, JSON parser, exact Origin, matching signed CSRF
   G->>R: Continue to versioned complaints router
-  R->>R: 10/15 min route limit, DB readiness, JWT/current User, student role
+  R->>R: 30/15 min route limit, DB readiness, JWT/current User, student role
   R->>M: Find complaint by ID and authenticated student owner
   R->>R: Validate strict explanation-only body (5–1000 characters)
   R->>M: Atomic filter: ID + owner + resolved status + __v
@@ -447,10 +447,10 @@ The UX regression tests cover read-only admin resolution display, current techni
 
 ## Stage 3 Part 5 change summary
 
-Students can request reopening of their own resolved complaint with a 5–1000 character explanation. The API applies the existing Origin, signed CSRF, JWT/current-account, active-role, database availability, and owner-scoping controls. The request atomically changes the same complaint to `reopen_requested`, clears `currentTechnicianId`, appends the student explanation and actor/time, and increments the document version. The browser shows an explanation form only for resolved complaints and a pending-review state after submission.
+Students can request reopening of their own resolved complaint with a 5–1000 character explanation. The API applies the existing Origin, signed CSRF, JWT/current-account, active-role, database availability, and owner-scoping controls. The request atomically changes the same complaint to `reopen_requested`, clears `currentTechnicianId`, appends the student explanation and actor/time, and increments the document version. The browser shows an explanation form only for resolved complaints and a pending-review state after submission. Student, admin and technician dashboard complaint cards mark complaints with reopening history; the technician workbench surfaces the latest student explanation after a new assignment.
 
 Admins can approve or reject a reopening request through the existing decision endpoint. Approval sets the complaint to `approved`, where the existing assignment route can assign an active technician without a reassignment reason. Rejection requires a 5–1000 character reason, restores the workflow status to `resolved`, and does not restore the former assignment. Both decisions append a typed event and update review metadata atomically against the current status and version. The technician authorization scope remains the current assignment field, so clearing it at request time revokes the former technician's read and write access; historical activity remains available for audit and display.
 
-The reopening API tests exercise the complete complaint lifecycle, student ownership and validation, duplicate/concurrent requests, admin decision races and required rejection reasons, inactive technician rejection, assignment after approval, resolution history, previous technician access revocation, and Origin/CSRF/JWT/role/database-unavailable controls. Student and admin UI tests cover request/review controls and states. Browser automation or a manual browser walkthrough was not performed for this implementation.
+The reopening API tests exercise the complete complaint lifecycle, student ownership and validation, duplicate/concurrent requests, admin decision races and required rejection reasons, inactive technician rejection, assignment after approval, resolution history, previous technician access revocation, and Origin/CSRF/JWT/role/database-unavailable controls. Student and admin UI tests cover request/review controls and states. The project includes local browser screenshots of student, admin and technician pages and activity history; it does not include an automated browser-driver end-to-end suite.
 
 The audit artifact is documentation; this section records the implementation context at this stage and does not imply a commit.
